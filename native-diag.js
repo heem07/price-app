@@ -40,7 +40,10 @@
           .then(function (r) { return { status: r.status, text: typeof r.data === 'string' ? r.data : JSON.stringify(r.data) }; })
       : fetch(store.url, { method: store.kind === 'magento' ? 'POST' : 'GET', headers: headers, body: body, signal: AbortSignal.timeout(12000) })
           .then(function (r) { return r.text().then(function (t) { return { status: r.status, text: t }; }); });
-    return p.then(function (r) {
+    var hard = new Promise(function (_, rej) {
+      setTimeout(function () { rej(new Error('hard-timeout 15000ms')); }, 15000);
+    });
+    return Promise.race([p, hard]).then(function (r) {
       var n = 0;
       if (store.kind === 'magento') {
         try { var d = JSON.parse(r.text); n = (d.data && d.data.products && d.data.products.total_count) || 0; } catch (e) {}
