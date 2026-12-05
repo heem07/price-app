@@ -55,20 +55,7 @@ public class ApkUpdaterPlugin extends Plugin {
                     long got = intent.getLongExtra(DownloadManager.EXTRA_DOWNLOAD_ID, -1L);
                     if (got != id) { return; }
                     Log.i("DIAG", "UPDATE download complete id=" + got);
-                    try {
-                        Uri uri = dm.getUriForDownloadedFile(id);
-                        if (uri == null) {
-                            Log.i("DIAG", "UPDATE download uri null");
-                            return;
-                        }
-                        Intent i = new Intent(Intent.ACTION_VIEW);
-                        i.setDataAndType(uri, "application/vnd.android.package-archive");
-                        i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);
-                        ctx.startActivity(i);
-                        Log.i("DIAG", "UPDATE installer launched");
-                    } catch (Exception e) {
-                        Log.i("DIAG", "UPDATE install launch failed " + e.getMessage());
-                    }
+                    launchInstaller(dm, id);
                 }
             };
             IntentFilter filter = new IntentFilter(DownloadManager.ACTION_DOWNLOAD_COMPLETE);
