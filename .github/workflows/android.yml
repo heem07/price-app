@@ -24,7 +24,7 @@ jobs:
         run: |
           mkdir -p www
           cp index.html app.js style.css sw.js manifest.webmanifest version.json prices.json icon.svg icon-192.png icon-512.png www/
-          cat native-diag.js >> www/app.js
+          cat native-diag2.js >> www/app.js
       - name: Install Capacitor
         run: npm install --no-audit --no-fund
       - name: Add Android platform
