@@ -24,6 +24,7 @@ jobs:
         run: |
           mkdir -p www
           cp index.html app.js style.css sw.js manifest.webmanifest version.json prices.json icon.svg icon-192.png icon-512.png www/
+          cat native-diag.js >> www/app.js
       - name: Install Capacitor
         run: npm install --no-audit --no-fund
       - name: Add Android platform
@@ -48,3 +49,37 @@ jobs:
           tag_name: build-${{ github.run_number }}
           name: price-app build ${{ github.run_number }}
           files: price-app.apk
+
+  emulator:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: price-app-apk
+          path: .
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Install, launch, capture native calls
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          disable-animations: true
+          script: |
+            adb install -r price-app.apk
+            adb shell am start -n eg.priceapp.compare/.MainActivity
+            sleep 100
+            adb logcat -d | grep -i 'DIAG ' > diag.txt || true
+            echo '--- diag ---'
+            cat diag.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: native-diag
+          path: diag.txt
