@@ -150,7 +150,7 @@ jobs:
             adb shell am start -n eg.priceapp.compare/.MainActivity
             sleep 45
             adb logcat -d | grep -i 'DIAG ' > diag-v1.txt || true
-            echo '=== v1 ==='; grep -E 'PERSIST|UPDATE|DONE' diag-v1.txt || true
+            echo '=== v1 ==='; grep -E 'PERSIST|UPDATE|DONE|DATA' diag-v1.txt || true
             sleep 40
             adb logcat -d | grep -i 'DIAG ' > diag-v1b.txt || true
             echo '=== v1 after wait ==='; grep -E 'UPDATE' diag-v1b.txt || true
@@ -160,7 +160,7 @@ jobs:
             adb shell am start -n eg.priceapp.compare/.MainActivity
             sleep 45
             adb logcat -d | grep -i 'DIAG ' > diag-v2.txt || true
-            echo '=== v2 ==='; grep -E 'PERSIST|UPDATE|DONE' diag-v2.txt || true
+            echo '=== v2 ==='; grep -E 'PERSIST|UPDATE|DONE|DATA' diag-v2.txt || true
             echo '=== stores v2 ==='; grep -c 'OK status=200' diag-v2.txt || true
       - uses: actions/upload-artifact@v4
         if: always()
