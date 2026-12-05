@@ -50,6 +50,9 @@ jobs:
           fi
           ls -l dist/prices.json dist/version.json
           cat dist/version.json
+      - name: Merge with the catalog the app already has
+        if: ${{ !inputs.restamp }}
+        run: node scripts/merge-data.js
       - name: Publish the data files as a release asset
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
