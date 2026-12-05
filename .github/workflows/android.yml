@@ -46,7 +46,7 @@ jobs:
           cat native-update.js >> www/app.js
           echo "window.__NATIVE_VERSION__={versionCode:${APP_VERSION_CODE},versionName:'${APP_VERSION_NAME}'};" >> www/app.js
           cat native-diag2.js >> www/app.js
-          npx cap copy android
+          npx cap sync android
           cd android
           chmod +x gradlew
           ./gradlew assembleDebug --no-daemon --rerun-tasks
@@ -63,7 +63,7 @@ jobs:
           cat native-update.js >> www/app.js
           echo "window.__NATIVE_VERSION__={versionCode:${APP_VERSION_CODE},versionName:'${APP_VERSION_NAME}'};" >> www/app.js
           cat native-diag2.js >> www/app.js
-          npx cap copy android
+          npx cap sync android
           cd android
           ./gradlew assembleDebug --no-daemon --rerun-tasks
           cp app/build/outputs/apk/debug/app-debug.apk ../price-app-v2.apk
