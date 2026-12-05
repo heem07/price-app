@@ -11,14 +11,14 @@
     { name: 'spinneys', kind: 'magento', url: 'https://mcprod.spinneys-egypt.com/graphql' },
     { name: 'seoudi', kind: 'magento', url: 'https://mcprod.seoudisupermarket.com/graphql' },
     { name: 'hyperone', kind: 'magento', url: 'https://mcprod.hyperone.com.eg/graphql' },
-    { name: 'dream2000', kind: 'json', url: 'https://dream2000.com/products.json?limit=250&page=1' },
-    { name: 'kimostore', kind: 'json', url: 'https://kimostore.net/products.json?limit=250&page=1' },
-    { name: 'compumarts', kind: 'json', url: 'https://compumarts.com/products.json?limit=250&page=1' },
-    { name: 'smartkoshk', kind: 'json', url: 'https://smartkoshk.com/products.json?limit=250&page=1' },
-    { name: 'darelcomputer', kind: 'json', url: 'https://dar-elcomputer.com/products.json?limit=250&page=1' },
-    { name: 'prifix', kind: 'json', url: 'https://prifix.com/products.json?limit=250&page=1' },
-    { name: 'zoka', kind: 'json', url: 'https://zoka.co/products.json?limit=250&page=1' },
-    { name: 'tradeline', kind: 'json', url: 'https://tradelinestores.com/products.json?limit=250&page=1' },
+    { name: 'dream2000', kind: 'json', url: 'https://dream2000.com/products.json?limit=50&page=1' },
+    { name: 'kimostore', kind: 'json', url: 'https://kimostore.net/products.json?limit=50&page=1' },
+    { name: 'compumarts', kind: 'json', url: 'https://compumarts.com/products.json?limit=50&page=1' },
+    { name: 'smartkoshk', kind: 'json', url: 'https://smartkoshk.com/products.json?limit=50&page=1' },
+    { name: 'darelcomputer', kind: 'json', url: 'https://dar-elcomputer.com/products.json?limit=50&page=1' },
+    { name: 'prifix', kind: 'json', url: 'https://prifix.com/products.json?limit=50&page=1' },
+    { name: 'zoka', kind: 'json', url: 'https://zoka.co/products.json?limit=50&page=1' },
+    { name: 'tradeline', kind: 'json', url: 'https://tradelinestores.com/products.json?limit=50&page=1' },
     { name: 'farmbox-telegram', kind: 'html', url: 'https://t.me/s/farmbox_mansoura', marker: /(\d[\d,.]*)\s*(?:ج|EGP)/ }
   ];
 
@@ -36,12 +36,12 @@
     var cap = window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.CapacitorHttp;
     var t0 = Date.now();
     var p = cap
-      ? cap.request({ url: store.url, method: store.kind === 'magento' ? 'POST' : 'GET', headers: headers, data: body ? JSON.parse(body) : undefined, connectTimeout: 10000, readTimeout: 12000 })
+      ? cap.request({ url: store.url, method: store.kind === 'magento' ? 'POST' : 'GET', headers: headers, data: body ? JSON.parse(body) : undefined, connectTimeout: 10000, readTimeout: 28000 })
           .then(function (r) { return { status: r.status, text: typeof r.data === 'string' ? r.data : JSON.stringify(r.data) }; })
-      : fetch(store.url, { method: store.kind === 'magento' ? 'POST' : 'GET', headers: headers, body: body, signal: AbortSignal.timeout(12000) })
+      : fetch(store.url, { method: store.kind === 'magento' ? 'POST' : 'GET', headers: headers, body: body, signal: AbortSignal.timeout(28000) })
           .then(function (r) { return r.text().then(function (t) { return { status: r.status, text: t }; }); });
     var hard = new Promise(function (_, rej) {
-      setTimeout(function () { rej(new Error('hard-timeout 15000ms')); }, 15000);
+      setTimeout(function () { rej(new Error('hard-timeout ' + (store.kind === 'json' ? 30000 : 20000) + 'ms')); }, store.kind === 'json' ? 30000 : 20000);
     });
     return Promise.race([p, hard]).then(function (r) {
       var n = 0;
