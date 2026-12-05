@@ -6,8 +6,11 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
 import android.net.Uri;
+import android.database.Cursor;
 import android.os.Build;
 import android.os.Environment;
+import android.os.Handler;
+import android.os.Looper;
 import android.util.Log;
 
 import com.getcapacitor.JSObject;
@@ -73,12 +76,67 @@ public class ApkUpdaterPlugin extends Plugin {
                 getContext().registerReceiver(receiver, filter);
             }
 
+            final Handler handler = new Handler(Looper.getMainLooper());
+            final int[] tries = {0};
+            final Runnable[] poll = new Runnable[1];
+            poll[0] = new Runnable() {
+                @Override
+                public void run() {
+                    tries[0]++;
+                    int st = queryStatus(dm, id);
+                    Log.i("DIAG", "UPDATE poll " + tries[0] + " status=" + st);
+                    if (st == DownloadManager.STATUS_SUCCESSFUL) {
+                        launchInstaller(dm, id);
+                        return;
+                    }
+                    if (st == DownloadManager.STATUS_FAILED) {
+                        Log.i("DIAG", "UPDATE download failed");
+                        return;
+                    }
+                    if (tries[0] < 80) { handler.postDelayed(poll[0], 1500); }
+                }
+            };
+            handler.postDelayed(poll[0], 1500);
+
             JSObject ret = new JSObject();
             ret.put("id", id);
             call.resolve(ret);
         } catch (Exception e) {
             Log.i("DIAG", "UPDATE download error " + e.getMessage());
             call.reject("download failed: " + e.getMessage());
+        }
+    }
+
+    private int queryStatus(DownloadManager dm, long id) {
+        Cursor c = null;
+        try {
+            c = dm.query(new DownloadManager.Query().setFilterById(id));
+            if (c != null && c.moveToFirst()) {
+                int idx = c.getColumnIndex(DownloadManager.COLUMN_STATUS);
+                if (idx >= 0) { return c.getInt(idx); }
+            }
+        } catch (Exception e) {
+            Log.i("DIAG", "UPDATE query error " + e.getMessage());
+        } finally {
+            if (c != null) { c.close(); }
+        }
+        return -1;
+    }
+
+    private void launchInstaller(DownloadManager dm, long id) {
+        try {
+            Uri uri = dm.getUriForDownloadedFile(id);
+            if (uri == null) {
+                Log.i("DIAG", "UPDATE download uri null");
+                return;
+            }
+            Intent i = new Intent(Intent.ACTION_VIEW);
+            i.setDataAndType(uri, "application/vnd.android.package-archive");
+            i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);
+            getContext().startActivity(i);
+            Log.i("DIAG", "UPDATE installer launched");
+        } catch (Exception e) {
+            Log.i("DIAG", "UPDATE install launch failed " + e.getMessage());
         }
     }
 }
