@@ -32,29 +32,7 @@ jobs:
           KEYSTORE_B64: ${{ secrets.KEYSTORE_BASE64 }}
         run: |
           echo "$KEYSTORE_B64" | base64 -d > android/app/price-app.keystore
-          python3 - <<'PY'
-          p = 'android/app/build.gradle'
-          s = open(p).read()
-          s = s.replace('android {', """def APP_VC = (System.getenv("APP_VERSION_CODE") ?: "1").toInteger()
-def APP_VN = (System.getenv("APP_VERSION_NAME") ?: "1.0")
-android {
-    signingConfigs {
-        release {
-            storeFile file('price-app.keystore')
-            storePassword System.getenv("KEYSTORE_PASSWORD")
-            keyAlias System.getenv("KEY_ALIAS")
-            keyPassword System.getenv("KEYSTORE_PASSWORD")
-        }
-    }
-""", 1)
-          s = s.replace('versionCode 1', 'versionCode APP_VC')
-          s = s.replace('versionName "1.0"', 'versionName APP_VN')
-          import re
-          s = re.sub(r'release \{\s*\n(\s*)minifyEnabled false', lambda m: 'release {\n' + m.group(1) + 'signingConfig signingConfigs.release\n' + m.group(1) + 'minifyEnabled false', s, count=1)
-          s = s.replace('buildTypes {', 'buildTypes {\n        debug {\n            signingConfig signingConfigs.release\n        }', 1)
-          open(p, 'w').write(s)
-          print('patched build.gradle')
-          PY
+          python3 scripts/patch-gradle.py
           grep -nE 'signingConfig|versionCode|versionName' android/app/build.gradle | head
       - name: Build v1 (update test base)
         env:
@@ -112,9 +90,7 @@ android {
       - name: Publish latest.json
         run: |
           VC=$(( ${{ github.run_number }} * 10 + 1 ))
-          cat > latest.json <<EOF
-          {"versionCode": $VC, "versionName": "1.0.${{ github.run_number }}", "apkUrl": "https://github.com/heem07/price-app/releases/download/build-${{ github.run_number }}/price-app.apk", "published": "$(date -u +%Y-%m-%dT%H:%M:%SZ)"}
-          EOF
+          printf '{"versionCode": %s, "versionName": "1.0.%s", "apkUrl": "https://github.com/heem07/price-app/releases/download/build-%s/price-app.apk", "published": "%s"}\n' "$VC" "${{ github.run_number }}" "${{ github.run_number }}" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > latest.json
           cat latest.json
           git config user.name "price-app bot"
           git config user.email "actions@users.noreply.github.com"
