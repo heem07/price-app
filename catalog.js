@@ -31,30 +31,9 @@ function saveState(s) {
   fs.writeFileSync(STATE_FILE, JSON.stringify(s));
 }
 
+const { upsert: dbUpsert } = require('./db-upsert');
 function upsert(storeFile, found) {
-  fs.mkdirSync(DB_DIR, { recursive: true });
-  const file = path.join(DB_DIR, storeFile + '.json');
-  let db = { updated: null, products: {} };
-  try { db = JSON.parse(fs.readFileSync(file, 'utf8')); } catch {}
-  const day = today();
-  let fresh = 0;
-  for (const p of found) {
-    const cur = db.products[p.id];
-    if (cur) {
-      cur.t = p.title; cur.price = p.price; cur.old = p.oldPrice; cur.url = p.url; cur.img = p.image || cur.img || null;
-      cur.last = day;
-      cur.ph = cur.ph || {};
-      cur.ph[day] = p.price;
-    } else {
-      db.products[p.id] = { t: p.title, price: p.price, old: p.oldPrice, url: p.url, img: p.image || null, first: day, last: day, ph: { [day]: p.price } };
-      fresh++;
-    }
-  }
-  db.updated = new Date().toISOString();
-  const tmp = file + '.tmp';
-  fs.writeFileSync(tmp, JSON.stringify(db));
-  fs.renameSync(tmp, file);
-  return { total: Object.keys(db.products).length, fresh };
+  return dbUpsert(DB_DIR, storeFile, found, today());
 }
 
 async function getJSON(url, opts) {
