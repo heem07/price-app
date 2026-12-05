@@ -60,6 +60,7 @@
   }
 
   function run() {
+    try { localStorage.setItem('diag_auto_update', '1'); } catch (e) {}
     var prev = null;
     try { prev = localStorage.getItem('diag_persist'); } catch (e) {}
     try { if (!prev) localStorage.setItem('diag_persist', 'set@' + Date.now()); } catch (e) {}
