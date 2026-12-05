@@ -36,9 +36,9 @@
     var cap = window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.CapacitorHttp;
     var t0 = Date.now();
     var p = cap
-      ? cap.request({ url: store.url, method: store.kind === 'magento' ? 'POST' : 'GET', headers: headers, data: body ? JSON.parse(body) : undefined, connectTimeout: 20000, readTimeout: 25000 })
+      ? cap.request({ url: store.url, method: store.kind === 'magento' ? 'POST' : 'GET', headers: headers, data: body ? JSON.parse(body) : undefined, connectTimeout: 10000, readTimeout: 12000 })
           .then(function (r) { return { status: r.status, text: typeof r.data === 'string' ? r.data : JSON.stringify(r.data) }; })
-      : fetch(store.url, { method: store.kind === 'magento' ? 'POST' : 'GET', headers: headers, body: body, signal: AbortSignal.timeout(25000) })
+      : fetch(store.url, { method: store.kind === 'magento' ? 'POST' : 'GET', headers: headers, body: body, signal: AbortSignal.timeout(12000) })
           .then(function (r) { return r.text().then(function (t) { return { status: r.status, text: t }; }); });
     return p.then(function (r) {
       var n = 0;
@@ -58,9 +58,7 @@
 
   function run() {
     log('START bridge=' + (window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.CapacitorHttp ? 'native' : 'fetch') + ' query=' + Q);
-    STORES.reduce(function (chain, s) {
-      return chain.then(function () { return call(s); });
-    }, Promise.resolve()).then(function () { log('DONE'); });
+    Promise.all(STORES.map(function (s) { return call(s); })).then(function () { log('DONE'); });
   }
 
   if (window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform()) {
