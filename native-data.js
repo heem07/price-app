@@ -46,7 +46,13 @@
       var name = url.replace(/^\.\//, '').split('?')[0];
 
       if (name === 'version.json') {
-        return getManifest().then(function (m) {
+        var localP = origFetch(input, init).then(function (r) { return r.ok ? r.json() : null; }).catch(function () { return null; });
+        return Promise.all([getManifest(), localP]).then(function (a) {
+          var m = a[0], local = a[1] || {};
+          if (local.count && m.count && m.count < local.count) {
+            log('DATA skip: remote count ' + m.count + ' below bundled ' + local.count);
+            return origFetch(input, init);
+          }
           log('DATA stamp remote=' + m.dataVersion);
           return jsonResponse({ built: m.dataVersion, count: m.count, verified: m.built || m.dataVersion });
         }).catch(function () {
