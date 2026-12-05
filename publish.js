@@ -20,6 +20,22 @@ const ROOT = __dirname;
 const DIST = path.join(ROOT, 'dist');
 const SCHEMA = 1;
 
+// Freshness is counted from the offers themselves, never assumed from the run time.
+function summarizeFreshness(products, today) {
+  let newest = null, oldest = null, withDate = 0, withoutDate = 0, todayCount = 0;
+  for (const p of products) {
+    for (const o of p.o || []) {
+      const d = o.seen || null;
+      if (!d) { withoutDate++; continue; }
+      withDate++;
+      if (!newest || d > newest) newest = d;
+      if (!oldest || d < oldest) oldest = d;
+      if (today && d === today) todayCount++;
+    }
+  }
+  return { newestSeen: newest, oldestSeen: oldest, offersWithDate: withDate, offersWithoutDate: withoutDate, checkedToday: todayCount };
+}
+
 function build() {
   let canon;
   try { canon = JSON.parse(fs.readFileSync(path.join(ROOT, 'canonical-db.json'), 'utf8')); }
@@ -37,6 +53,9 @@ function build() {
       .slice(0, 3)
       .map((o) => {
         const x = { st: o.store, p: o.price, u: o.url || null };
+        // When this price was actually checked. Carried prices keep their own date.
+        if (o.last) x.seen = o.last;
+        if (o.snap) x.snap = o.snap;
         if (o.unitPrice) x.up = o.unitPrice;
         if (o.fakeSale) x.fake = 1;
         if (o.priceDrop) x.drop = 1;
@@ -46,11 +65,15 @@ function build() {
 
   const built = canon.built;
   const verified = (status.runs && status.runs.snapshot && status.runs.snapshot.at) || canon.built;
+  // Catalog sync time is not price freshness: this says when the file was built,
+  // the per-offer seen/snap says when each price was last actually checked.
+  const syncedAt = new Date().toISOString();
+  const freshness = summarizeFreshness(products, syncedAt.slice(0, 10));
 
   fs.mkdirSync(DIST, { recursive: true });
-  const prices = { schema: SCHEMA, built, verified, count: products.length, products };
+  const prices = { schema: SCHEMA, built, verified, syncedAt, count: products.length, freshness, products };
   fs.writeFileSync(path.join(DIST, 'prices.json'), JSON.stringify(prices));
-  fs.writeFileSync(path.join(DIST, 'version.json'), JSON.stringify({ schema: SCHEMA, built, verified, count: products.length }));
+  fs.writeFileSync(path.join(DIST, 'version.json'), JSON.stringify({ schema: SCHEMA, built, verified, syncedAt, count: products.length, freshness }));
   // Assets live in public/ locally and at the repo root in CI; copy whichever exists.
   for (const name of ['icon.svg', 'icon-192.png', 'icon-512.png', 'manifest.webmanifest']) {
     for (const dir of ['public', '.']) {
