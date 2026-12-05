@@ -23,6 +23,7 @@ import com.getcapacitor.annotation.CapacitorPlugin;
 public class ApkUpdaterPlugin extends Plugin {
 
     private BroadcastReceiver receiver = null;
+    private boolean installerLaunched = false;
 
     @PluginMethod
     public void download(PluginCall call) {
@@ -41,6 +42,7 @@ public class ApkUpdaterPlugin extends Plugin {
             req.setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED);
             req.setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, filename);
             final long id = dm.enqueue(req);
+            installerLaunched = false;
             Log.i("DIAG", "UPDATE download enqueued id=" + id + " url=" + url);
 
             if (receiver != null) {
@@ -124,6 +126,8 @@ public class ApkUpdaterPlugin extends Plugin {
     }
 
     private void launchInstaller(DownloadManager dm, long id) {
+        if (installerLaunched) { return; }
+        installerLaunched = true;
         try {
             Uri uri = dm.getUriForDownloadedFile(id);
             if (uri == null) {
