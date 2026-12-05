@@ -3,13 +3,17 @@
    Data refreshes stay automatic; only an app update asks for one tap. */
 (function () {
   try {
-    var OWN = (window.__NATIVE_VERSION__ && window.__NATIVE_VERSION__.versionCode) || 0;
-    if (!OWN) { return; }
     var LATEST_URL = 'https://heem07.github.io/price-app/latest.json';
-    var APK_NAME = 'price-app-' + OWN + '-update.apk';
 
     function log(m) {
       try { console.log('DIAG ' + m); } catch (e) {}
+    }
+
+    function ownVersionCode() {
+      try {
+        var v = window.__NATIVE_VERSION__ && window.__NATIVE_VERSION__.versionCode;
+        return parseInt(v, 10) || 0;
+      } catch (e) { return 0; }
     }
 
     function buildBar(remote) {
@@ -47,6 +51,7 @@
 
     function start(remote) {
       var url = remote.apkUrl || '';
+      var APK_NAME = 'price-app-' + ownVersionCode() + '-update.apk';
       log('UPDATE download start url=' + url);
       var hint = document.getElementById('update-hint');
       if (hint) { hint.textContent = 'جارٍ تنزيل التحديث… سيظهر شاشة التثبيت بعد قليل.'; }
@@ -69,6 +74,9 @@
     }
 
     function check() {
+      var OWN = ownVersionCode();
+      if (!OWN) { log('UPDATE skip no-native-version'); return; }
+      log('UPDATE module own=' + OWN);
       var settled = false;
       var timer = setTimeout(function () {
         if (settled) { return; }
