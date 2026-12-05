@@ -60,6 +60,10 @@
   }
 
   function run() {
+    var prev = null;
+    try { prev = localStorage.getItem('diag_persist'); } catch (e) {}
+    try { if (!prev) localStorage.setItem('diag_persist', 'set@' + Date.now()); } catch (e) {}
+    log('PERSIST before=' + (prev || 'none') + ' after=' + (function () { try { return localStorage.getItem('diag_persist') || 'none'; } catch (e) { return 'err'; } })());
     log('START bridge=' + (window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.CapacitorHttp ? 'native' : 'fetch') + ' query=' + Q);
     Promise.all(STORES.map(function (s) { return call(s); })).then(function () { log('DONE'); });
   }
