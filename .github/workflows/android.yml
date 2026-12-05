@@ -54,6 +54,7 @@ jobs:
           s = s.replace('versionName "1.0"', 'versionName APP_VN')
           import re
           s = re.sub(r'release \{\s*\n(\s*)minifyEnabled false', lambda m: 'release {\n' + m.group(1) + 'signingConfig signingConfigs.release\n' + m.group(1) + 'minifyEnabled false', s, count=1)
+          s = s.replace('buildTypes {', 'buildTypes {\n        debug {\n            signingConfig signingConfigs.release\n        }', 1)
           open(p, 'w').write(s)
           print('patched build.gradle')
           PY
@@ -69,8 +70,8 @@ jobs:
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
         run: |
           chmod +x gradlew
-          ./gradlew assembleRelease --no-daemon --rerun-tasks
-          cp app/build/outputs/apk/release/app-release.apk ../price-app-v1.apk
+          ./gradlew assembleDebug --no-daemon --rerun-tasks
+          cp app/build/outputs/apk/debug/app-debug.apk ../price-app-v1.apk
       - name: Build v2 (update over v1)
         working-directory: android
         env:
@@ -79,6 +80,8 @@ jobs:
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
         run: |
+          ./gradlew assembleDebug --no-daemon --rerun-tasks
+          cp app/build/outputs/apk/debug/app-debug.apk ../price-app-v2.apk
           ./gradlew assembleRelease --no-daemon --rerun-tasks
           cp app/build/outputs/apk/release/app-release.apk ../price-app.apk
       - name: Verify APK is signed
@@ -92,6 +95,7 @@ jobs:
           path: |
             price-app.apk
             price-app-v1.apk
+            price-app-v2.apk
       - name: Attach APK to release
         uses: softprops/action-gh-release@v2
         with:
@@ -126,7 +130,7 @@ jobs:
             sleep 70
             adb logcat -d | grep -i 'DIAG ' > diag-v1.txt || true
             adb logcat -c
-            adb install -r price-app.apk
+            adb install -r price-app-v2.apk
             adb shell am start -n eg.priceapp.compare/.MainActivity
             sleep 70
             adb logcat -d | grep -i 'DIAG ' > diag-v2.txt || true
