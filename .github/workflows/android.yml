@@ -37,7 +37,10 @@ jobs:
           python3 - <<'PY'
           p = 'android/app/build.gradle'
           s = open(p).read()
-          s = s.replace('android {', """android {
+          s = s.replace('android {', """def APP_VC = (System.getenv("APP_VERSION_CODE") ?: "1").toInteger()
+          def APP_VN = (System.getenv("APP_VERSION_NAME") ?: "1.0")
+
+          android {
               signingConfigs {
                   release {
                       storeFile file('price-app.keystore')
@@ -47,9 +50,10 @@ jobs:
                   }
               }
           """, 1)
-          s = s.replace('versionCode 1', 'versionCode (System.getenv("APP_VERSION_CODE") ?: "1").toInteger()')
-          s = s.replace('versionName "1.0"', 'versionName (System.getenv("APP_VERSION_NAME") ?: "1.0")')
-          s = s.replace('release {\n            minifyEnabled false', 'release {\n            signingConfig signingConfigs.release\n            minifyEnabled false')
+          s = s.replace('versionCode 1', 'versionCode APP_VC')
+          s = s.replace('versionName "1.0"', 'versionName APP_VN')
+          import re
+          s = re.sub(r'release \{\s*\n(\s*)minifyEnabled false', lambda m: 'release {\n' + m.group(1) + 'signingConfig signingConfigs.release\n' + m.group(1) + 'minifyEnabled false', s, count=1)
           open(p, 'w').write(s)
           print('patched build.gradle')
           PY
@@ -77,6 +81,10 @@ jobs:
         run: |
           ./gradlew assembleRelease --no-daemon --rerun-tasks
           cp app/build/outputs/apk/release/app-release.apk ../price-app.apk
+      - name: Verify APK is signed
+        run: |
+          APKSIGNER=$(ls "$ANDROID_HOME"/build-tools/*/apksigner | tail -1)
+          "$APKSIGNER" verify --print-certs price-app.apk | head -4
       - name: Upload APKs
         uses: actions/upload-artifact@v4
         with:
