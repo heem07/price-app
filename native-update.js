@@ -43,9 +43,13 @@
       bar.appendChild(row);
       bar.appendChild(hint);
       document.body.appendChild(bar);
-      btn.addEventListener('click', function () { start(remote); });
-      if (localStorage.getItem('diag_auto_update') === '1') {
-        setTimeout(function () { try { btn.click(); } catch (e) {} }, 3000);
+      log('UPDATE bar shown');
+      btn.addEventListener('click', function () { log('UPDATE button clicked'); start(remote); });
+      var auto = false;
+      try { auto = localStorage.getItem('diag_auto_update') === '1'; } catch (e) {}
+      if (auto) {
+        log('UPDATE auto mode on');
+        setTimeout(function () { log('UPDATE auto start'); start(remote); }, 2000);
       }
     }
 
@@ -94,7 +98,9 @@
         settled = true; clearTimeout(timer);
         var remoteVc = parseInt(j && j.versionCode, 10) || 0;
         log('UPDATE found remote=' + remoteVc + ' own=' + OWN);
-        if (remoteVc > OWN) { buildBar(j); } else { log('UPDATE up-to-date'); }
+        if (remoteVc > OWN) {
+          try { buildBar(j); } catch (e) { log('UPDATE bar error ' + e); }
+        } else { log('UPDATE up-to-date'); }
       }).catch(function (e) {
         if (settled) { return; }
         settled = true; clearTimeout(timer);
