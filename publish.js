@@ -51,10 +51,13 @@ function build() {
   const prices = { schema: SCHEMA, built, verified, count: products.length, products };
   fs.writeFileSync(path.join(DIST, 'prices.json'), JSON.stringify(prices));
   fs.writeFileSync(path.join(DIST, 'version.json'), JSON.stringify({ schema: SCHEMA, built, verified, count: products.length }));
-  fs.copyFileSync(path.join(ROOT, 'public', 'icon.svg'), path.join(DIST, 'icon.svg'));
-  fs.copyFileSync(path.join(ROOT, 'public', 'icon-192.png'), path.join(DIST, 'icon-192.png'));
-  fs.copyFileSync(path.join(ROOT, 'public', 'icon-512.png'), path.join(DIST, 'icon-512.png'));
-  fs.copyFileSync(path.join(ROOT, 'public', 'manifest.webmanifest'), path.join(DIST, 'manifest.webmanifest'));
+  // Assets live in public/ locally and at the repo root in CI; copy whichever exists.
+  for (const name of ['icon.svg', 'icon-192.png', 'icon-512.png', 'manifest.webmanifest']) {
+    for (const dir of ['public', '.']) {
+      const src = path.join(ROOT, dir, name);
+      if (fs.existsSync(src)) { fs.copyFileSync(src, path.join(DIST, name)); break; }
+    }
+  }
 
   // Split the inline template into three real files, so a code change only
   // replaces app.js/style.css and the data file stays untouched.
