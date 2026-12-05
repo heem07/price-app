@@ -1,8 +1,6 @@
 name: android
 
 on:
-  push:
-    branches: [ main ]
   workflow_dispatch:
 
 permissions:
@@ -10,6 +8,7 @@ permissions:
 
 jobs:
   build:
+    if: github.actor != 'github-actions[bot]'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -20,15 +19,12 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
-      - name: Stage web assets
-        run: |
-          mkdir -p www
-          cp index.html app.js style.css sw.js manifest.webmanifest version.json prices.json icon.svg icon-192.png icon-512.png www/
-          cat native-diag2.js >> www/app.js
       - name: Install Capacitor
         run: npm install --no-audit --no-fund
       - name: Add Android platform
         run: npx cap add android
+      - name: Add native updater plugin
+        run: python3 scripts/patch-android.py
       - name: Sign and version the build
         env:
           KEYSTORE_B64: ${{ secrets.KEYSTORE_BASE64 }}
@@ -38,18 +34,17 @@ jobs:
           p = 'android/app/build.gradle'
           s = open(p).read()
           s = s.replace('android {', """def APP_VC = (System.getenv("APP_VERSION_CODE") ?: "1").toInteger()
-          def APP_VN = (System.getenv("APP_VERSION_NAME") ?: "1.0")
-
-          android {
-              signingConfigs {
-                  release {
-                      storeFile file('price-app.keystore')
-                      storePassword System.getenv("KEYSTORE_PASSWORD")
-                      keyAlias System.getenv("KEY_ALIAS")
-                      keyPassword System.getenv("KEYSTORE_PASSWORD")
-                  }
-              }
-          """, 1)
+def APP_VN = (System.getenv("APP_VERSION_NAME") ?: "1.0")
+android {
+    signingConfigs {
+        release {
+            storeFile file('price-app.keystore')
+            storePassword System.getenv("KEYSTORE_PASSWORD")
+            keyAlias System.getenv("KEY_ALIAS")
+            keyPassword System.getenv("KEYSTORE_PASSWORD")
+        }
+    }
+""", 1)
           s = s.replace('versionCode 1', 'versionCode APP_VC')
           s = s.replace('versionName "1.0"', 'versionName APP_VN')
           import re
@@ -59,27 +54,37 @@ jobs:
           print('patched build.gradle')
           PY
           grep -nE 'signingConfig|versionCode|versionName' android/app/build.gradle | head
-      - name: Sync web assets
-        run: npx cap sync android
       - name: Build v1 (update test base)
-        working-directory: android
         env:
           APP_VERSION_CODE: ${{ github.run_number }}0
           APP_VERSION_NAME: 1.0.${{ github.run_number }}
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
         run: |
+          rm -rf www && mkdir -p www
+          cp index.html app.js style.css sw.js manifest.webmanifest version.json prices.json icon.svg icon-192.png icon-512.png www/
+          cat native-update.js >> www/app.js
+          echo "window.__NATIVE_VERSION__={versionCode:${APP_VERSION_CODE},versionName:'${APP_VERSION_NAME}'};" >> www/app.js
+          cat native-diag2.js >> www/app.js
+          npx cap copy android
+          cd android
           chmod +x gradlew
           ./gradlew assembleDebug --no-daemon --rerun-tasks
           cp app/build/outputs/apk/debug/app-debug.apk ../price-app-v1.apk
       - name: Build v2 (update over v1)
-        working-directory: android
         env:
           APP_VERSION_CODE: ${{ github.run_number }}1
           APP_VERSION_NAME: 1.0.${{ github.run_number }}
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
         run: |
+          rm -rf www && mkdir -p www
+          cp index.html app.js style.css sw.js manifest.webmanifest version.json prices.json icon.svg icon-192.png icon-512.png www/
+          cat native-update.js >> www/app.js
+          echo "window.__NATIVE_VERSION__={versionCode:${APP_VERSION_CODE},versionName:'${APP_VERSION_NAME}'};" >> www/app.js
+          cat native-diag2.js >> www/app.js
+          npx cap copy android
+          cd android
           ./gradlew assembleDebug --no-daemon --rerun-tasks
           cp app/build/outputs/apk/debug/app-debug.apk ../price-app-v2.apk
           ./gradlew assembleRelease --no-daemon --rerun-tasks
@@ -102,6 +107,22 @@ jobs:
           tag_name: build-${{ github.run_number }}
           name: price-app build ${{ github.run_number }}
           files: price-app.apk
+      - name: Publish latest.json
+        run: |
+          VC=$(( ${{ github.run_number }} * 10 + 1 ))
+          cat > latest.json <<EOF
+          {"versionCode": $VC, "versionName": "1.0.${{ github.run_number }}", "apkUrl": "https://github.com/heem07/price-app/releases/download/build-${{ github.run_number }}/price-app.apk", "published": "$(date -u +%Y-%m-%dT%H:%M:%SZ)"}
+          EOF
+          cat latest.json
+          git config user.name "price-app bot"
+          git config user.email "actions@users.noreply.github.com"
+          git add latest.json
+          if git diff --cached --quiet; then
+            echo "latest.json unchanged"
+          else
+            git commit -m "publish latest.json build-${{ github.run_number }}"
+            git push
+          fi
 
   emulator:
     needs: build
@@ -117,6 +138,15 @@ jobs:
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
+      - name: Wait for latest.json to advertise this build
+        run: |
+          EXPECT=$(( ${{ github.run_number }} * 10 + 1 ))
+          for i in $(seq 1 30); do
+            V=$(curl -s "https://heem07.github.io/price-app/latest.json?t=$(date +%s)" | python3 -c 'import sys,json;print(json.load(sys.stdin).get("versionCode",0))' 2>/dev/null || echo 0)
+            echo "poll $i: latest=$V expect=$EXPECT"
+            if [ "$V" = "$EXPECT" ]; then break; fi
+            sleep 10
+          done
       - name: Install v1, save data, install v2 over it
         uses: reactivecircus/android-emulator-runner@v2
         with:
@@ -127,15 +157,19 @@ jobs:
           script: |
             adb install -r price-app-v1.apk
             adb shell am start -n eg.priceapp.compare/.MainActivity
-            sleep 70
+            sleep 45
             adb logcat -d | grep -i 'DIAG ' > diag-v1.txt || true
+            echo '=== v1 ==='; grep -E 'PERSIST|UPDATE|DONE' diag-v1.txt || true
+            sleep 40
+            adb logcat -d | grep -i 'DIAG ' > diag-v1b.txt || true
+            echo '=== v1 after wait ==='; grep -E 'UPDATE' diag-v1b.txt || true
+            echo '=== downloads on device ==='; adb shell ls -l /sdcard/Download/ || true
             adb logcat -c
             adb install -r price-app-v2.apk
             adb shell am start -n eg.priceapp.compare/.MainActivity
-            sleep 70
+            sleep 45
             adb logcat -d | grep -i 'DIAG ' > diag-v2.txt || true
-            echo '=== v1 ==='; grep -E 'PERSIST|DONE' diag-v1.txt || true
-            echo '=== v2 ==='; grep -E 'PERSIST|DONE' diag-v2.txt || true
+            echo '=== v2 ==='; grep -E 'PERSIST|UPDATE|DONE' diag-v2.txt || true
             echo '=== stores v2 ==='; grep -c 'OK status=200' diag-v2.txt || true
       - uses: actions/upload-artifact@v4
         if: always()
@@ -143,4 +177,5 @@ jobs:
           name: native-diag
           path: |
             diag-v1.txt
+            diag-v1b.txt
             diag-v2.txt
