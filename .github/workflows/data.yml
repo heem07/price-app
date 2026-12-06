@@ -48,6 +48,7 @@ jobs:
         if: ${{ !inputs.restamp }}
         env:
           SIAM: '1'
+          SIAM_PAGES: '20'
         run: node scripts/crawl-siam.js
       - name: Build canonical products and the phone bundle
         run: |
