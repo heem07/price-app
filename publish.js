@@ -123,9 +123,9 @@ function build() {
   for (const sh of SHELVES) shelfCounts[sh.id] = 0;
   for (const p of products) shelfCounts[p.c] = (shelfCounts[p.c] || 0) + 1;
 
-  const prices = { schema: SCHEMA, built, verified, syncedAt, count: products.length, freshness, shelves: shelfCounts, products };
+  const prices = { schema: SCHEMA, built, verified, syncedAt, count: products.length, freshness, shelves: shelfCounts, shelfList: SHELVES, products };
   fs.writeFileSync(path.join(DIST, 'prices.json'), JSON.stringify(prices));
-  fs.writeFileSync(path.join(DIST, 'version.json'), JSON.stringify({ schema: SCHEMA, built, verified, syncedAt, count: products.length, freshness, shelves: shelfCounts }));
+  fs.writeFileSync(path.join(DIST, 'version.json'), JSON.stringify({ schema: SCHEMA, built, verified, syncedAt, count: products.length, freshness, shelves: shelfCounts, shelfList: SHELVES }));
   // Assets live in public/ locally and at the repo root in CI; copy whichever exists.
   for (const name of ['icon.svg', 'icon-192.png', 'icon-512.png', 'manifest.webmanifest']) {
     for (const dir of ['public', '.']) {
