@@ -36,6 +36,37 @@ function summarizeFreshness(products, today) {
   return { newestSeen: newest, oldestSeen: oldest, offersWithDate: withDate, offersWithoutDate: withoutDate, checkedToday: todayCount };
 }
 
+// ---- Price freshness ------------------------------------------------------
+// One rule: a date belongs to the offer that was actually fetched. Nothing here
+// invents a date, and nothing here decides a price is "still valid" on its own.
+//
+// Ranking rule (approved 2026-12-06): a price may only be presented as the
+// cheapest when it is recent enough to trust. A price is demoted to "check it"
+// when either
+//   - it is older than its category TTL, or
+//   - it is more than 48h older than the freshest competitor for the same product.
+// A price with no date at all is always "check it".
+const DAY_MS = 86400000;
+const TTL_DAYS = { electronics: 3, pharmacy: 7, grocery: 2 };
+const ELECTRONICS = /لابتوب|لاب توب|موبايل|تليفون|شاشه|شاشة|تلفزيون|غساله|غسالة|ثلاجه|ثلاجة|بوتاجاز|مكيف|تكييف|سماعه|سماعة|هارد|رام|بروسيسور|كاميرا|طابعه|طابعة|ميكروويف|خلاط|مروحه|مروحة|اير فراير|ريسيفر|راوتر|باور بانك|شاحن|كيبورد|ماوس/i;
+const PHARMACY = /دواء|اقراص|أقراص|كبسول|شراب|امبول|أمبول|كريم|مرهم|قطره|قطرة|فيتامين|مكمل|لبوس|بخاخ|سيروم|واقي شمس/i;
+
+function ttlDays(title) {
+  if (ELECTRONICS.test(title)) return TTL_DAYS.electronics;
+  if (PHARMACY.test(title)) return TTL_DAYS.pharmacy;
+  return TTL_DAYS.grocery;
+}
+
+// 'n' checked today, 'r' recent, 'o' stale, 'u' no date at all.
+function freshnessState(seen, newestSeen, today, ttl) {
+  if (!seen) return 'u';
+  const age = (Date.parse(today) - Date.parse(seen)) / DAY_MS;
+  if (!(age >= 0)) return 'u';
+  if (age > ttl) return 'o';
+  if (newestSeen && (Date.parse(newestSeen) - Date.parse(seen)) / DAY_MS > 2) return 'o';
+  return age < 1 ? 'n' : 'r';
+}
+
 function build() {
   let canon;
   try { canon = JSON.parse(fs.readFileSync(path.join(ROOT, 'canonical-db.json'), 'utf8')); }
@@ -47,20 +78,31 @@ function build() {
   const products = canon.products.map((p) => ({
     t: p.title,
     s: p.size || null,
-    o: (p.offers || [])
-      .slice()
-      .sort((a, b) => (a.price || 0) - (b.price || 0))
-      .slice(0, 3)
-      .map((o) => {
-        const x = { st: o.store, p: o.price, u: o.url || null };
-        // When this price was actually checked. Carried prices keep their own date.
-        if (o.last) x.seen = o.last;
-        if (o.snap) x.snap = o.snap;
-        if (o.unitPrice) x.up = o.unitPrice;
-        if (o.fakeSale) x.fake = 1;
-        if (o.priceDrop) x.drop = 1;
-        return x;
-      }),
+    o: (() => {
+      const ttl = ttlDays(p.title);
+      const seenList = (p.offers || []).map((o) => o.last).filter(Boolean).sort();
+      const newestSeen = seenList.length ? seenList[seenList.length - 1] : null;
+      const today = new Date().toISOString().slice(0, 10);
+      return (p.offers || [])
+        .map((o) => {
+          const x = { st: o.store, p: o.price, u: o.url || null };
+          // When this price was actually checked. Carried prices keep their own date.
+          if (o.last) x.seen = o.last;
+          if (o.snap) x.snap = o.snap;
+          if (o.unitPrice) x.up = o.unitPrice;
+          if (o.fakeSale) x.fake = 1;
+          if (o.priceDrop) x.drop = 1;
+          x.f = freshnessState(o.last, newestSeen, today, ttl);
+          return x;
+        })
+        // A price we cannot stand behind never outranks one we can, however low it is.
+        .sort((a, b) => {
+          const ea = a.f === 'n' || a.f === 'r' ? 0 : 1;
+          const eb = b.f === 'n' || b.f === 'r' ? 0 : 1;
+          return ea - eb || (a.p || 0) - (b.p || 0);
+        })
+        .slice(0, 3);
+    })(),
   })).filter((p) => p.o.length);
 
   const built = canon.built;
