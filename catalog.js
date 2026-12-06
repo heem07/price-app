@@ -278,9 +278,13 @@ async function crawlGhazawy(cursor, budget, errors) {
     ['zoka', (c, b) => crawlShopify('https://zoka.co', c, b, errors)],
     ['tradeline', (c, b) => crawlShopify('https://tradelinestores.com', c, b, errors)],
     ['elghazawy', (c, b) => crawlGhazawy(c, b, errors)],
-    ['gardenia', (c, b) => crawlWoo('https://gardeniapharmacies.com', c, b, errors)],
-    ['elsaeed', (c, b) => crawlWoo('https://elsaeedpharmacyeg.com', c, b, errors)],
   ];
+  // Pharmacy stores (WooCommerce Store API). Held out of the default rotation
+  // until the owner approves a new store category; enable with WOO_STORES=1.
+  if (process.env.WOO_STORES === '1' || only === 'gardenia' || only === 'elsaeed') {
+    jobs.push(['gardenia', (c, b) => crawlWoo('https://gardeniapharmacies.com', c, b, errors)]);
+    jobs.push(['elsaeed', (c, b) => crawlWoo('https://elsaeedpharmacyeg.com', c, b, errors)]);
+  }
   // Least recently completed first: a store that has never finished goes to the
   // front, then whichever finished longest ago. Every store gets a full pass over
   // a few days instead of the same four getting one every day.
