@@ -90,6 +90,8 @@ function build() {
           if (o.last) x.seen = o.last;
           if (o.snap) x.snap = o.snap;
           if (o.unitPrice) x.up = o.unitPrice;
+          // Wholesale dozen price, carried for display only. It never enters the ranking.
+          if (o.wz) x.wz = o.wz;
           if (o.fakeSale) x.fake = 1;
           if (o.priceDrop) x.drop = 1;
           x.f = freshnessState(o.last, newestSeen, today, ttl);
