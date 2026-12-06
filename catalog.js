@@ -68,7 +68,7 @@ async function getText(url) {
 const MAGENTO_QUERY = `query C($p: Int!, $s: Int!) {
   products(search: "", pageSize: $s, currentPage: $p) {
     total_count
-    items { name sku url_key image { url } price_range { minimum_price { final_price { value } regular_price { value } } } }
+    items { name sku url_key categories { name } image { url } price_range { minimum_price { final_price { value } regular_price { value } } } }
   }
 }`;
 const SIZE = 100;
@@ -103,6 +103,8 @@ async function crawlMagento(endpoint, site, cursor, budget, errors) {
         oldPrice: reg && reg.value > fp.value ? reg.value : null,
         url: it.url_key ? site + it.url_key : null,
         image: it.image ? it.image.url : null,
+        // The store's own category path for this product. Captured, never invented.
+        cats: (it.categories || []).map((c) => c.name).filter(Boolean).slice(0, 8),
       });
     }
     cursor.nextPage = page + 1;
@@ -140,6 +142,7 @@ async function crawlWoo(base, cursor, budget, errors) {
           oldPrice: reg && reg > price ? reg : null,
           url: p.permalink || base,
           image: (p.images && p.images[0] && p.images[0].src) || null,
+          cats: (p.categories || []).map((c) => c.name).filter(Boolean).slice(0, 8),
         });
       }
       if (list.length < PER) { cursor.done = true; break; }
@@ -174,6 +177,7 @@ async function crawlShopify(base, cursor, budget, errors) {
             oldPrice: v.compare_at_price ? parseFloat(v.compare_at_price) : null,
             url: base + '/products/' + p.handle,
             image: (p.images && p.images[0] && p.images[0].src) || null,
+            cats: p.product_type ? [p.product_type] : [],
           });
         }
       }
@@ -248,7 +252,7 @@ async function crawlGhazawy(cursor, budget, errors) {
       const price = parseFloat(pr[1].replace(/,/g, ''));
       if (!(price > 0)) continue;
       const im = block.match(/data-src="(https:\/\/elghazawy\.b-cdn\.net\/[^"]+)"/);
-      found.push({ id: link, title: nm[1].trim(), price, oldPrice: null, url: link, image: im ? im[1] : null });
+      found.push({ id: link, title: nm[1].trim(), price, oldPrice: null, url: link, image: im ? im[1] : null, cats: [slug] });
     }
     cursor.next++;
     await sleep(POLITE_MS);
