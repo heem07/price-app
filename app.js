@@ -50,18 +50,34 @@ async function checkUpdate() {
   } catch {}
 }
 
+const TODAY = new Date().toISOString().slice(0, 10);
+const ago = (d) => (d <= 0 ? 'النهاردة' : d === 1 ? 'امبارح' : d === 2 ? 'من يومين' : 'قبل ' + d + ' يوم');
+
+// A price is only shown as trusted when it was checked recently. The state comes
+// from the data ('n' today, 'r' recent, 'o' stale, 'u' no date), never guessed here.
+function freshTag(o) {
+  if (!o.seen || o.f === 'u') return '<span class="ft ft-o">راجعه</span>';
+  const days = Math.max(0, Math.round((Date.parse(TODAY) - Date.parse(o.seen)) / 86400000));
+  if (o.f === 'o') return '<span class="ft ft-o">راجعه · آخر فحص ' + ago(days) + '</span>';
+  if (o.f === 'n' || days === 0) return '<span class="ft ft-n">اتأكد النهاردة</span>';
+  return '<span class="ft ft-r">آخر فحص ' + ago(days) + '</span>';
+}
+
 function productLi(p) {
   const isSaved = saved.some((s) => s.t === p.t);
+  const bestFresh = p.o[0] && (p.o[0].f === 'n' || p.o[0].f === 'r');
   const offers = p.o.map((o) =>
     '<div class="offer"><span class="st">' + esc(o.st) + (o.u ? ' <a href="' + esc(o.u) + '" target="_blank" rel="noopener">فتح</a>' : '') + '</span>' +
     '<span><span class="price">' + fmt(o.p) + ' ج</span>' +
     (o.up ? ' <span class="unit">' + o.up.value + ' ج/' + esc(o.up.per) + '</span>' : '') +
+    freshTag(o) +
     (o.fake ? ' <span class="fake">خصم وهمي؟</span>' : '') +
     (o.drop ? ' <span class="drop">نزل</span>' : '') +
     '</span></div>').join('');
   const best = p.o[0];
   return '<li><div class="pt">' + esc(p.t) + '</div>' +
     (sizeTxt(p.s) ? '<div class="sz">' + sizeTxt(p.s) + '</div>' : '') +
+    (bestFresh ? '' : '<div class="warnline">أرخص سعر هنا لسه متأكدش — راجعه قبل ما تعتمد عليه</div>') +
     offers +
     '<div class="row tight"><button data-save="' + esc(p.t) + '" data-best="' + best.p + '" data-store="' + esc(best.st) + '">' +
     (isSaved ? 'محفوظ ✓' : 'احفظها') + '</button></div></li>';
