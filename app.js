@@ -18,7 +18,7 @@ const LS = {
   set: (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} },
 };
 
-let DATA = null, VIEW = 'search';
+let DATA = null, VIEW = 'home', FILTER = null;
 let saved = LS.get('saved', []);      // [{t, best, store}]
 let notes = LS.get('notes', []);      // [{ts, text, product}]
 
@@ -84,21 +84,105 @@ function productLi(p) {
     (isSaved ? 'محفوظ ✓' : 'احفظها') + '</button></div></li>';
 }
 
+
+// The six shelves. Labels come from the data (shelves.js -> bundle), so a label change
+// happens in one place; the fallback only covers an older bundle.
+const SHELF_FALLBACK = [{id:'sm',ar:'سوبر ماركت'},{id:'el',ar:'إلكترونيات'},{id:'ph',ar:'صيدلية · شعر وطفل'},
+  {id:'pc',ar:'عناية شخصية'},{id:'fv',ar:'فاكهة وخضار'},{id:'cl',ar:'منظفات'}];
+const shelfList = () => (DATA && DATA.shelfList && DATA.shelfList.length) ? DATA.shelfList : SHELF_FALLBACK;
+const shelfLabel = (id) => (shelfList().find((x) => x.id === id) || {}).ar || id;
+
+// Counts of price states across the whole file, so "عروض النهاردة" says how much of
+// what we show was actually checked today.
+function priceStats() {
+  let n = 0, r = 0, old = 0;
+  for (const p of DATA.products) for (const x of p.o) {
+    if (x.f === 'n') n++; else if (x.f === 'r') r++; else old++;
+  }
+  return { n, r, old };
+}
+
+// Cheapest comparisons worth showing: two DIFFERENT stores with a price we stand
+// behind, ranked by how much the cheapest beats the other. Never a stale price as the
+// winner, never a same-store pair, never a gap so wide it is really a bad match.
+function cheapCards() {
+  const out = [];
+  for (const p of DATA.products) {
+    if (p.o.length < 2) continue;
+    const fresh = p.o.filter((x) => x.f === 'n' || x.f === 'r');
+    const byStore = [], seenStore = new Set();
+    for (const x of fresh) if (!seenStore.has(x.st)) { seenStore.add(x.st); byStore.push(x); }
+    if (byStore.length < 2) continue;
+    const best = byStore[0], hi = byStore[byStore.length - 1];
+    if (!(best.p > 0) || !(hi.p > best.p)) continue;
+    const save = (hi.p - best.p) / hi.p;
+    // Same size is the only honest basis for a gap. When both sides carry a unit price
+    // and they disagree by more than a quarter, the two offers are not the same thing.
+    let unitOk = null;
+    if (best.up && hi.up && best.up.value > 0 && hi.up.value > 0) {
+      const a = best.up.value, b = hi.up.value;
+      unitOk = Math.abs(a - b) / Math.max(a, b) <= 0.25;
+    }
+    if (unitOk === false) continue;
+    // No size to check and real money on the line: not a home-screen headline.
+    if (unitOk === null && best.p > 5000) continue;
+    if (save < 0.1 || save > 0.35) continue;
+    out.push({ p, best, hi, save, key: norm(p.t).split(' ').slice(0, 3).join(' ') });
+  }
+  out.sort((a, b) => b.save - a.save);
+  const picked = [], keys = new Set();
+  for (const x of out) {
+    if (keys.has(x.key)) continue;      // one card per product family, not its variants
+    keys.add(x.key); picked.push(x);
+    if (picked.length === 3) break;
+  }
+  return picked.map((x) =>
+    '<div class="card"><div class="pt">' + esc(x.p.t) + '</div>' +
+    (sizeTxt(x.p.s) ? '<div class="sz">' + sizeTxt(x.p.s) + '</div>' : '') +
+    '<div class="offer"><span class="st">' + esc(x.best.st) + '</span><span><span class="price">' + fmt(x.best.p) + ' ج</span>' + freshTag(x.best) + '</span></div>' +
+    '<div class="offer"><span class="st">' + esc(x.hi.st) + '</span><span><span class="price">' + fmt(x.hi.p) + ' ج</span>' + freshTag(x.hi) + '</span></div>' +
+    '<div class="save">أرخص ' + Math.round(x.save * 100) + '٪ عند ' + esc(x.best.st) + '</div></div>').join('');
+}
+
+function renderHome() {
+  if (!DATA) return;
+  const s = priceStats();
+  $('freshChips').innerHTML =
+    '<div class="chip"><b>' + fmt(s.n) + '</b><span>سعر اتأكد النهاردة</span></div>' +
+    '<div class="chip"><b>' + fmt(s.r) + '</b><span>اتأكد قبل كده</span></div>' +
+    '<div class="chip"><b>' + fmt(s.old) + '</b><span>محتاج مراجعة</span></div>';
+  const counts = DATA.shelves || {};
+  // A shelf with nothing in it is not shown at all: an empty shelf reads as a promise.
+  const shown = shelfList().filter((x) => (counts[x.id] || 0) > 0);
+  $('shelfChips').innerHTML = shown.length
+    ? shown.map((x) => '<div class="chip" data-shelf="' + x.id + '"><i class="dot"></i><b>' + fmt(counts[x.id]) + '</b><span>' + esc(x.ar) + '</span></div>').join('')
+    : '<div class="empty">الأقسام لسه بتتجهز.</div>';
+  $('cheapList').innerHTML = cheapCards() || '<div class="empty">مفيش مقارنات مضمونة النهاردة.</div>';
+}
+
+function go(v) {
+  VIEW = v;
+  document.querySelectorAll('nav button').forEach((b) => b.classList.toggle('on', b.dataset.v === VIEW));
+  ['home', 'search', 'saved', 'notes'].forEach((x) => $('v-' + x).classList.toggle('hidden', x !== VIEW));
+  render();
+}
+
 function render() {
   if (!DATA) return;
+  if (VIEW === 'home') { renderHome(); return; }
   if (VIEW === 'search') {
     const q = norm($('q').value);
     const ul = $('results');
-    if (q.length < 2) { ul.innerHTML = ''; $('count').textContent = ''; return; }
+    if (q.length < 2 && !FILTER) { ul.innerHTML = ''; $('count').textContent = ''; return; }
     const toks = q.split(' ').filter(Boolean);
-    const all = DATA.products.filter((p) => toks.every((t) => /^[0-9]+$/.test(t)
+    const all = DATA.products.filter((p) => (!FILTER || p.c === FILTER) && toks.every((t) => /^[0-9]+$/.test(t)
       ? new RegExp('(?:^|[^0-9])' + t + '(?![0-9])').test(p._n)
       : p._n.includes(t)))
       .sort((a, b) => (b.o.length - a.o.length) || ((a.o[0] ? a.o[0].p : 0) - (b.o[0] ? b.o[0].p : 0)));
     const hits = all.slice(0, 30);
-    $('count').textContent = all.length
+    $('count').innerHTML = (FILTER ? '<div class="filterline">' + esc(shelfLabel(FILTER)) + ' <button data-nofilter="1">شيل الفلتر</button></div>' : '') + (all.length
       ? (all.length > hits.length ? 'لقينا ' + all.length + ' منتج، بنعرض أول ' + hits.length : 'لقينا ' + all.length + ' منتج')
-      : 'مفيش نتايج للكلمة دي';
+      : 'مفيش نتايج للكلمة دي');
     ul.innerHTML = hits.map(productLi).join('');
   }
   if (VIEW === 'saved') {
@@ -127,12 +211,10 @@ document.addEventListener('click', (e) => {
     saved = saved.filter((s) => s.t !== t.dataset.unsave);
     LS.set('saved', saved); render();
   }
-  if (t.dataset && t.dataset.v) {
-    VIEW = t.dataset.v;
-    document.querySelectorAll('nav button').forEach((b) => b.classList.toggle('on', b.dataset.v === VIEW));
-    ['search', 'saved', 'notes'].forEach((v) => $('v-' + v).classList.toggle('hidden', v !== VIEW));
-    render();
-  }
+  if (t.dataset && t.dataset.v) go(t.dataset.v);
+  if (t.dataset && t.dataset.shelf) { FILTER = t.dataset.shelf; $('q').value = ''; go('search'); }
+  if (t.dataset && t.dataset.nofilter) { FILTER = null; render(); }
+  if (t.id === 'homeSearch' || (t.parentElement && t.parentElement.id === 'homeSearch')) { FILTER = null; go('search'); setTimeout(() => $('q').focus(), 0); }
 });
 
 $('q').addEventListener('input', render);
@@ -153,11 +235,7 @@ const qs = new URLSearchParams(location.search);
 const initialQ = qs.get('q');
 if (initialQ) $('q').value = initialQ;
 const initialV = qs.get('v');
-if (initialV && ['saved', 'notes'].includes(initialV)) {
-  VIEW = initialV;
-  document.querySelectorAll('nav button').forEach((b) => b.classList.toggle('on', b.dataset.v === VIEW));
-  ['search', 'saved', 'notes'].forEach((v) => $('v-' + v).classList.toggle('hidden', v !== VIEW));
-}
+if (initialV && ['home', 'search', 'saved', 'notes'].includes(initialV)) go(initialV);
 
 function setState(text, busy, retry) {
   const el = $('state');
