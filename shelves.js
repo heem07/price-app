@@ -6,7 +6,9 @@
 const SHELVES = [
   { id: 'sm', ar: 'سوبر ماركت' },
   { id: 'el', ar: 'إلكترونيات' },
-  { id: 'ph', ar: 'صيدليات' },
+  // Hidden by the app while it has nothing in it. When it fills, the label says what
+  // it actually holds (the Gardenia pilot's hair care and baby lines), never "medicines".
+  { id: 'ph', ar: 'صيدلية · شعر وطفل' },
   { id: 'pc', ar: 'عناية شخصية' },
   { id: 'fv', ar: 'فاكهة وخضار' },
   { id: 'cl', ar: 'منظفات' },
@@ -35,6 +37,9 @@ const RULES = [
 
 function shelfFor(store, cats) {
   const base = STORE_SHELF[store] || 'sm';
+  // A pharmacy shelf holds exactly what the pilot covers and is never split into the
+  // other shelves: its hair-care lines stay here rather than moving to personal care.
+  if (base === 'ph') return 'ph';
   const list = Array.isArray(cats) ? cats : (cats ? [cats] : []);
   for (const [id, re] of RULES) {
     for (const c of list) if (re.test(String(c || ''))) return id;
