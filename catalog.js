@@ -13,6 +13,23 @@ const path = require('path');
 const ROOT = __dirname;
 const DB_DIR = path.join(ROOT, 'products-db');
 const STATE_FILE = path.join(DB_DIR, '_state.json');
+// When each store last finished a full pass. Survives --reset on purpose: the
+// cursors restart, the history of who finished when does not.
+const COMPLETE_FILE = path.join(DB_DIR, '_complete.json');
+function loadComplete() {
+  try { return JSON.parse(fs.readFileSync(COMPLETE_FILE, 'utf8')); } catch { return {}; }
+}
+function saveComplete(m) {
+  fs.mkdirSync(DB_DIR, { recursive: true });
+  fs.writeFileSync(COMPLETE_FILE, JSON.stringify(m, null, 1));
+}
+function coverageOf(jobs, state, complete) {
+  return jobs.map(([k]) => {
+    let products = 0;
+    try { products = Object.keys(JSON.parse(fs.readFileSync(path.join(DB_DIR, k + '.json'), 'utf8')).products || {}).length; } catch {}
+    return { store: k, products, lastComplete: complete[k] || null, finishedThisPass: !!(state[k] && state[k].done) };
+  });
+}
 const UA = { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/120.0', 'Accept-Language': 'ar-EG,ar;q=0.9' };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const POLITE_MS = 450;
@@ -207,6 +224,7 @@ async function crawlGhazawy(cursor, budget, errors) {
   if (only === '--reset') { saveState({}); console.log('state reset'); return; }
   const errors = [];
   const state = loadState();
+  const complete = loadComplete();
   let budget = REQUEST_BUDGET;
   const jobs = [
     ['spinneys', (c, b) => crawlMagento('https://mcprod.spinneys-egypt.com/graphql', 'https://spinneys-egypt.com/en/', c, b, errors)],
@@ -223,6 +241,23 @@ async function crawlGhazawy(cursor, budget, errors) {
     ['tradeline', (c, b) => crawlShopify('https://tradelinestores.com', c, b, errors)],
     ['elghazawy', (c, b) => crawlGhazawy(c, b, errors)],
   ];
+  // Least recently completed first: a store that has never finished goes to the
+  // front, then whichever finished longest ago. Every store gets a full pass over
+  // a few days instead of the same four getting one every day.
+  jobs.sort((a, b) => {
+    const ca = complete[a[0]] || '';
+    const cb = complete[b[0]] || '';
+    if (!ca && !cb) return 0;
+    if (!ca) return -1;
+    if (!cb) return 1;
+    return ca < cb ? -1 : ca > cb ? 1 : 0;
+  });
+  if (only === '--coverage') {
+    for (const c of coverageOf(jobs, state, complete)) {
+      console.log(`${c.store}\t${c.products}\t${c.lastComplete || 'never'}\t${c.finishedThisPass ? 'done this pass' : 'partial'}`);
+    }
+    return;
+  }
   for (const [key, fn] of jobs) {
     if (only && key !== only) continue;
     const cursor = state[key] || { nextPage: 1, done: false };
@@ -233,10 +268,14 @@ async function crawlGhazawy(cursor, budget, errors) {
     state[key] = cursor;
     const { total, fresh } = upsert(key, found);
     console.log(`${key}: +${found.length} products this run (db ${total}, ${fresh} new), ${used} requests, ${cursor.done ? 'COMPLETE' : 'resumes at page/slot ' + (cursor.nextPage || cursor.next)}`);
+    if (cursor.done) { complete[key] = new Date().toISOString(); saveComplete(complete); }
     saveState(state);
   }
   const pending = jobs.filter(([k]) => !(state[k] && state[k].done)).map(([k]) => k);
   console.log(pending.length ? 'pending: ' + pending.join(', ') : 'all complete');
+  console.log('coverage: ' + coverageOf(jobs, state, complete)
+    .map((c) => `${c.store}=${c.products}@${c.lastComplete ? c.lastComplete.slice(0, 10) : 'never'}`)
+    .join(' '));
   if (errors.length) console.log('errors: ' + errors.join(' | '));
   // Health ledger + per-source counts for /api/health.
   const status = require('./status');
