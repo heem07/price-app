@@ -3,6 +3,8 @@ name: data
 on:
   schedule:
     - cron: '0 3 * * *'
+    # 19:00 UTC = 21:00 Cairo, so prices are refreshed in the evening too.
+    - cron: '0 19 * * *'
   workflow_dispatch:
     inputs:
       restamp:
@@ -43,6 +45,11 @@ jobs:
             echo "$out" | tail -8
             echo "$out" | grep -q 'all complete' && break
           done
+      - name: Crawl Raafat Siam (public Telegram: retail piece price + wholesale dozen)
+        if: ${{ !inputs.restamp }}
+        env:
+          SIAM: '1'
+        run: node scripts/crawl-siam.js
       - name: Build canonical products and the phone bundle
         run: |
           mkdir -p dist
