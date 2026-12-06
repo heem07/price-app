@@ -15,7 +15,23 @@
   <div id="stamp">بنحمّل الأسعار…</div>
 </header>
 <main>
-  <section id="v-search">
+  <section id="v-home">
+    <div class="homeSearch" id="homeSearch"><span>اكتب اسم المنتج…</span><span>🔍</span></div>
+    <div class="sec">
+      <h2>عروض النهاردة</h2>
+      <div class="chips" id="freshChips"></div>
+    </div>
+    <div class="sec">
+      <h2>الأقسام</h2>
+      <div class="chips grid" id="shelfChips"></div>
+    </div>
+    <div class="sec">
+      <h2>أرخص النهاردة</h2>
+      <div id="cheapList"></div>
+    </div>
+  </section>
+
+  <section id="v-search" class="hidden">
     <div id="state"><span id="stateText"></span><span class="spin"></span><div id="retryWrap"><button id="retry" class="primary">إعادة المحاولة</button></div></div>
     <input id="q" type="search" placeholder="اكتب اسم المنتج…" autocomplete="off" disabled>
     <div id="count"></div>
@@ -41,7 +57,8 @@
   </section>
 </main>
 <nav>
-  <button data-v="search" class="on">بحث</button>
+  <button data-v="home" class="on">الرئيسية</button>
+  <button data-v="search">بحث</button>
   <button data-v="saved">قائمتي</button>
   <button data-v="notes">ملاحظاتي</button>
 </nav>
