@@ -154,9 +154,11 @@ function renderHome() {
   const counts = DATA.shelves || {};
   // A shelf with nothing in it is not shown at all: an empty shelf reads as a promise.
   const shown = shelfList().filter((x) => (counts[x.id] || 0) > 0);
-  $('shelfChips').innerHTML = shown.length
-    ? shown.map((x) => '<div class="chip" data-shelf="' + x.id + '"><i class="dot"></i><b>' + fmt(counts[x.id]) + '</b><span>' + esc(x.ar) + '</span></div>').join('')
-    : '<div class="empty">الأقسام لسه بتتجهز.</div>';
+  // With no shelf counts in the bundle (an older file), the whole section stays hidden
+  // rather than showing an empty promise.
+  const sec = $('shelfSec');
+  if (sec) sec.classList.toggle('hidden', !shown.length);
+  $('shelfChips').innerHTML = shown.map((x) => '<div class="chip" data-shelf="' + x.id + '"><i class="dot"></i><b>' + fmt(counts[x.id]) + '</b><span>' + esc(x.ar) + '</span></div>').join('');
   $('cheapList').innerHTML = cheapCards() || '<div class="empty">مفيش مقارنات مضمونة النهاردة.</div>';
 }
 
