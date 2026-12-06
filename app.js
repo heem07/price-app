@@ -70,6 +70,7 @@ function productLi(p) {
     '<div class="offer"><span class="st">' + esc(o.st) + (o.u ? ' <a href="' + esc(o.u) + '" target="_blank" rel="noopener">فتح</a>' : '') + '</span>' +
     '<span><span class="price">' + fmt(o.p) + ' ج</span>' +
     (o.up ? ' <span class="unit">' + o.up.value + ' ج/' + esc(o.up.per) + '</span>' : '') +
+    (o.wz ? ' <span class="wz">الدستة ' + fmt(o.wz) + ' ج</span>' : '') +
     freshTag(o) +
     (o.fake ? ' <span class="fake">خصم وهمي؟</span>' : '') +
     (o.drop ? ' <span class="drop">نزل</span>' : '') +
