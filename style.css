@@ -46,3 +46,19 @@ nav button.on{color:#0d6e4f;font-weight:700}
 .ft-o { background: #fdeceb; color: #a4342b; }
 .warnline { font-size: 12px; color: #a4342b; background: #fdeceb; border-radius: 8px; padding: 4px 8px; margin: 4px 0; }
 .wz { font-size:10px; color:#7a5c00; background:#fdf3d7; border-radius:8px; padding:1px 5px; white-space:nowrap; }
+
+/* Home screen: today's freshness counts, the shelves, and the cheapest comparisons. */
+.homeSearch { background:#fff; border:1px solid #dfe8e3; border-radius:12px; padding:11px 12px; font-size:13px; color:#5a6b64; display:flex; justify-content:space-between; margin-bottom:2px; }
+.sec { margin-top:16px; }
+.sec h2 { font-size:14px; margin:0 0 8px; }
+.chips { display:flex; gap:7px; }
+.chips.grid { display:grid; grid-template-columns:repeat(3,1fr); gap:8px; }
+.chip { background:#fff; border:1px solid #dfe8e3; border-radius:12px; padding:8px 10px; font-size:12px; text-align:center; flex:1; min-width:0; }
+.chips.grid .chip { padding:10px 6px; }
+.chip b { display:block; font-size:14px; color:#12332a; }
+.chip .dot { display:block; width:22px; height:22px; border-radius:50%; background:#dff0e8; margin:0 auto 5px; }
+.chip span { color:#5a6b64; font-size:10px; display:block; margin-top:2px; }
+.card { background:#fff; border-radius:12px; padding:10px 12px; margin-bottom:8px; }
+.card .save { font-size:11px; color:#0d6e4f; margin-top:4px; }
+.filterline { font-size:12px; color:#0d6e4f; margin:8px 0; }
+.filterline button { font-size:11px; padding:2px 8px; }
