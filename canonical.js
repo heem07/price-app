@@ -176,6 +176,7 @@ function loadAll() {
         store, id,
         title: p.t, price: p.price, old: p.old || null, url: p.url, img: p.img || null,
         last: p.last || null,
+        cats: p.cats || null,
         snap: db.updated || null,
         wz: p.wz || null,
         norm, core, size,
@@ -309,9 +310,13 @@ function build() {
         return o;
       })
       .sort((a, b) => (a.unitPrice && b.unitPrice ? a.unitPrice.value - b.unitPrice.value : a.price - b.price));
+    // The union of every member's store categories, kept so the publisher can put
+    // this product on a shelf without guessing from its title.
+    const cats = [...new Set(members.flatMap((m) => m.cats || []))].slice(0, 12);
     products.push({
       cid: 'c' + cid,
       title: rep.title,
+      cats,
       stores: stores.size,
       size: rep.size,
       bestUnitPrice: offers.find((o) => o.unitPrice)?.unitPrice || null,
