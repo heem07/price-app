@@ -50,6 +50,17 @@ jobs:
           SIAM: '1'
           SIAM_PAGES: '20'
         run: node scripts/crawl-siam.js
+      - name: Pilot pharmacy crawl (Gardenia hair care and baby only)
+        if: ${{ !inputs.restamp }}
+        env:
+          # Scoped to this step on purpose: catalog.js only crawls the pharmacy stores
+          # when WOO_STORES is 1, and it must keep crawling the 13-store rotation.
+          WOO_STORES: '1'
+        run: |
+          # The pilot's cursor makes it stop after one full pass, so clear it here:
+          # each data run refreshes the pilot's prices inside its own 28-request budget.
+          rm -f products-db/_pilot.json
+          node scripts/pilot-pharmacy.js
       - name: Build canonical products and the phone bundle
         run: |
           mkdir -p dist
