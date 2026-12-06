@@ -115,6 +115,44 @@ async function crawlMagento(endpoint, site, cursor, budget, errors) {
 // ---------- Awad Siraj (Odoo): /shop repeats the same 60 products on every
 // page past the end (verified) — stop at the first page adding nothing new. ----------
 // ---------- Shopify (Dream2000): public /products.json pagination, 250/page ----------
+// WooCommerce Store API: public, no key, no login. Prices come in minor units.
+async function crawlWoo(base, cursor, budget, errors) {
+  const found = [];
+  let used = 0;
+  const PER = 100;
+  while (used < budget && !cursor.done) {
+    try {
+      const data = await getJSON(`${base}/wp-json/wc/store/products?per_page=${PER}&page=${cursor.nextPage}`, { headers: UA, signal: AbortSignal.timeout(30000) });
+      used++;
+      const list = Array.isArray(data) ? data : [];
+      if (!list.length) { cursor.done = true; break; }
+      for (const p of list) {
+        const pr = p.prices || {};
+        const minor = typeof pr.currency_minor_unit === 'number' ? pr.currency_minor_unit : 2;
+        const scale = Math.pow(10, minor);
+        const price = pr.price != null ? Number(pr.price) / scale : NaN;
+        if (!(price > 0) || p.is_in_stock === false) continue;
+        const reg = pr.regular_price != null ? Number(pr.regular_price) / scale : null;
+        found.push({
+          id: String(p.id),
+          title: (p.name || '').trim(),
+          price,
+          oldPrice: reg && reg > price ? reg : null,
+          url: p.permalink || base,
+          image: (p.images && p.images[0] && p.images[0].src) || null,
+        });
+      }
+      if (list.length < PER) { cursor.done = true; break; }
+      cursor.nextPage++;
+      await sleep(POLITE_MS);
+    } catch (e) {
+      errors.push(`woo page ${cursor.nextPage}: ${e.message}`);
+      break;
+    }
+  }
+  return { found, used };
+}
+
 async function crawlShopify(base, cursor, budget, errors) {
   const found = [];
   let used = 0;
@@ -240,6 +278,8 @@ async function crawlGhazawy(cursor, budget, errors) {
     ['zoka', (c, b) => crawlShopify('https://zoka.co', c, b, errors)],
     ['tradeline', (c, b) => crawlShopify('https://tradelinestores.com', c, b, errors)],
     ['elghazawy', (c, b) => crawlGhazawy(c, b, errors)],
+    ['gardenia', (c, b) => crawlWoo('https://gardeniapharmacies.com', c, b, errors)],
+    ['elsaeed', (c, b) => crawlWoo('https://elsaeedpharmacyeg.com', c, b, errors)],
   ];
   // Least recently completed first: a store that has never finished goes to the
   // front, then whichever finished longest ago. Every store gets a full pass over
