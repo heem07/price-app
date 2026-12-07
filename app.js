@@ -32,7 +32,17 @@ async function loadData(force) {
   const r = await fetch('prices.json', force ? {cache: 'no-store'} : {});
   if (!r.ok) throw new Error('http ' + r.status);
   DATA = await r.json();
-  for (const p of DATA.products) p._n = norm(p.t);
+  for (const p of DATA.products) {
+    p._n = norm(p.t);
+    // Best price per kilo/litre among this product's offers, when its offers carry one.
+    // Used only to break ties between equally relevant results, never to hide a price.
+    let best = null;
+    for (const o of p.o) {
+      if (!o.up || !(o.up.value > 0)) continue;
+      if (!best || o.up.value < best.value) best = { value: o.up.value, per: o.up.per };
+    }
+    p._u = best;
+  }
   LS.set('built', DATA.built);
   stampLine(DATA);
   render();
@@ -76,8 +86,9 @@ function productLi(p) {
     (o.drop ? ' <span class="drop">نزل</span>' : '') +
     '</span></div>').join('');
   const best = p.o[0];
+  const unitLine = p._u ? (sizeTxt(p.s) ? ' · ' : '') + 'الأوفر ' + p._u.value + ' ج/' + p._u.per : '';
   return '<li><div class="pt">' + esc(p.t) + '</div>' +
-    (sizeTxt(p.s) ? '<div class="sz">' + sizeTxt(p.s) + '</div>' : '') +
+    (sizeTxt(p.s) || unitLine ? '<div class="sz">' + sizeTxt(p.s) + unitLine + '</div>' : '') +
     (bestFresh ? '' : '<div class="warnline">أرخص سعر هنا لسه متأكدش — راجعه قبل ما تعتمد عليه</div>') +
     offers +
     '<div class="row tight"><button data-save="' + esc(p.t) + '" data-best="' + best.p + '" data-store="' + esc(best.st) + '">' +
@@ -232,11 +243,69 @@ function matchForm(pn, forms) {
 function phraseHit(pn, qn) {
   return new RegExp('(?:^|[^\\p{L}\\p{N}])' + escRe(qn) + '(?![\\p{L}\\p{N}])', 'u').test(pn);
 }
-function scoreOf(pn, qn, forms) {
-  if (phraseHit(pn, qn)) return 3;
-  const f = matchForm(pn, forms);
-  if (!f) return 0;
-  return f.every((t) => tokenWord(pn, t)) ? 2 : 1;
+// ---- Ranking -------------------------------------------------------------
+// A match is not a ranking. «أرز» is a whole word inside «حلة أرز كهربائي» (a rice
+// cooker) and inside "Marvel Golden Long Grain Rice"; the shopper means the grain.
+// Three signals decide the order, all read from the title itself, none of them fuzzy:
+//   - which form matched: the words as typed, or the other script's word,
+//   - where it sits: a translated word only counts as a full match when it heads the
+//     title (only size words follow it), because "Rice Cakes" is not rice,
+//   - whether the title names a device or a prepared food the query did not ask for.
+// Matching stays exactly as strict as before; only the order changes.
+const DEVICE = new Set(['حله','قدر','طنجره','مكنه','ماكينه','اله','جهاز','خلاط','مفرمه','محضر','وعاء','صينيه','طقم','مضرب','عصاره','مطحنه','ميزان','توستر','غلايه','كاتيل','ميكروويف','فرن','سخان','محمصه','ثلاجه','فريزر','غساله','مكواه','مروحه','تكييف','براده','سكينه','شوايه','قلايه','بوتاجاز','بوتجاز','مبرد','فلتر','منقي','فلتره','موتور','شفاط','شنطه',
+  'cooker','machine','maker','blender','kettle','oven','fryer','pot','pan','steamer','microwave','dispenser','heater','fan','iron','washing','refrigerator','fridge','freezer','vacuum','mixer','grinder','scale','toaster','juicer','dishwasher','airfryer','cooler','filter']);
+const DERIVED = new Set(['chips','chipsy','crisps','cake','cakes','pudding','toast','cracker','crackers','biscuit','biscuits','cookie','cookies','wafer','juice','drink','syrup','soup','noodle','noodles','popcorn','cereal','candy','gum','sauce','paste','powder','mix','flavor','flavour','flavored','flavoured',
+  'شيبسي','شيبس','كيك','كيكه','بودنج','توست','بسكويت','بسكوت','كوكيز','ويفر','عصير','مشروب','شربات','سوب','نودلز','فشار','كورنفليكس','حلوي','بونبون','علكه','صوص','معجون','بودره','خلطه','نكهه','بطعم']);
+const isSizeTok = (t) => /^\d/.test(t) || /^(كجم|كيلو|كغ|جم|جرام|غم|لتر|مل|كيس|قطعه|حبه|عبوه|رول|pcs|pc|pack|kg|ml|l|g)$/i.test(t);
+
+// Where the matched form sits, and whether it heads the title.
+function positionOf(pn, form) {
+  const toks = pn.split(' ').filter(Boolean);
+  const padded = ' ' + toks.join(' ') + ' ';
+  const at = padded.indexOf(' ' + form.join(' ') + ' ');
+  if (at < 0) {
+    let best = 99;
+    for (const t of form) { const i = toks.findIndex((x) => x.includes(t)); if (i >= 0 && i < best) best = i; }
+    return best === 99 ? null : { idx: best, head: false, ratio: 1 };
+  }
+  const idx = padded.slice(0, at).trim().split(' ').filter(Boolean).length;
+  const after = toks.slice(idx + form.length);
+  return { idx, head: after.every((t) => isSizeTok(t) || t === '-' || t === '|'), ratio: toks.length ? idx / toks.length : 1 };
+}
+function wordPhrase(pn, phrase) {
+  return new RegExp('(?:^|[^\\p{L}\\p{N}])' + escRe(phrase) + '(?![\\p{L}\\p{N}])', 'u').test(pn);
+}
+function scoreOf(pn, forms, typed) {
+  const typedPhrase = typed.join(' ');
+  if (wordPhrase(pn, typedPhrase)) return { base: 3, form: typed };
+  for (const f of forms) {
+    if (f.join(' ') === typedPhrase) continue;
+    if (wordPhrase(pn, f.join(' '))) {
+      const pos = positionOf(pn, f);
+      return { base: pos && pos.head ? 3 : 2, form: f };
+    }
+  }
+  for (const f of forms) if (f.every((t) => tokenHit(pn, t))) return { base: 2, form: f };
+  for (const f of forms) if (f.every((t) => pn.includes(t))) return { base: 1, form: f };
+  return null;
+}
+function relevanceOf(pn, forms, typed) {
+  const m = scoreOf(pn, forms, typed);
+  if (!m) return null;
+  const pos = positionOf(pn, m.form) || { idx: 99, head: false, ratio: 1 };
+  const toks = pn.split(' ');
+  const dev = toks.some((t) => DEVICE.has(t) && !m.form.includes(t));
+  const derived = toks.some((t) => DERIVED.has(t) && !m.form.includes(t));
+  return m.base * 100 + (pos.head ? 60 : 0) - (dev ? 250 : 0) - (derived ? 150 : 0) - Math.round(pos.ratio * 30);
+}
+// Two results that are equally relevant: the one that is cheaper per kilo or litre wins,
+// but only against an offer measured the same way. Never a guess across units.
+function unitCmp(a, b) {
+  const A = a.p._u, B = b.p._u;
+  if (A && B && A.per === B.per) return A.value - B.value;
+  if (A && !B) return -1;
+  if (!A && B) return 1;
+  return 0;
 }
 
 function render() {
@@ -250,13 +319,14 @@ function render() {
     const byCheap = (a, b) => (b.o.length - a.o.length) || ((a.o[0] ? a.o[0].p : 0) - (b.o[0] ? b.o[0].p : 0));
     let list = [], total = 0, msg = '';
     if (qn.length >= 2) {
+      const typed = qn.split(' ').filter(Boolean);
       const forms = searchForms(qn);
       const all = [];
       for (const p of pool) {
-        const sc = scoreOf(p._n, qn, forms);
-        if (sc) all.push({ p, sc });
+        const rel = relevanceOf(p._n, forms, typed);
+        if (rel !== null) all.push({ p, rel });
       }
-      all.sort((a, b) => (b.sc - a.sc) || byCheap(a.p, b.p));
+      all.sort((a, b) => (b.rel - a.rel) || unitCmp(a, b) || byCheap(a.p, b.p));
       total = all.length;
       list = all.slice(0, 30).map((x) => x.p);
       if (total) msg = total > list.length ? 'لقينا ' + total + ' منتج، بنعرض أول ' + list.length : 'لقينا ' + total + ' منتج';
