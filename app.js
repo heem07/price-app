@@ -154,11 +154,9 @@ function renderHome() {
   const counts = DATA.shelves || {};
   // A shelf with nothing in it is not shown at all: an empty shelf reads as a promise.
   const shown = shelfList().filter((x) => (counts[x.id] || 0) > 0);
-  // With no shelf counts in the bundle (an older file), the whole section stays hidden
-  // rather than showing an empty promise.
-  const sec = $('shelfSec');
-  if (sec) sec.classList.toggle('hidden', !shown.length);
-  $('shelfChips').innerHTML = shown.map((x) => '<div class="chip" data-shelf="' + x.id + '"><i class="dot"></i><b>' + fmt(counts[x.id]) + '</b><span>' + esc(x.ar) + '</span></div>').join('');
+  $('shelfChips').innerHTML = shown.length
+    ? shown.map((x) => '<div class="chip" data-shelf="' + x.id + '"><i class="dot"></i><b>' + fmt(counts[x.id]) + '</b><span>' + esc(x.ar) + '</span></div>').join('')
+    : '<div class="empty">الأقسام لسه بتتجهز.</div>';
   $('cheapList').innerHTML = cheapCards() || '<div class="empty">مفيش مقارنات مضمونة النهاردة.</div>';
 }
 
@@ -169,23 +167,114 @@ function go(v) {
   render();
 }
 
+
+// ---- Search -------------------------------------------------------------
+// The same product is written in Arabic at one store and in Latin at the next
+// ("زيت عباد الشمس" at a supermarket, "Sunflower Oil" at the same chain's other
+// listing), so a query is tried in both scripts. Nothing here is fuzzy: every word
+// of a form must be present, in any order. A wrong match is worse than no match.
+const BILINGUAL = [
+  ['زيت','oil'], ['عباد الشمس','sunflower'], ['سمن','ghee'], ['لبن','milk'], ['حليب','milk'],
+  ['جبنه','cheese'], ['جبن','cheese'], ['زبادي','yogurt'], ['رز','rice'], ['مكرونه','pasta'],
+  ['سكر','sugar'], ['دقيق','flour'], ['ارز','rice'], ['ملح','salt'], ['عيش','bread'],
+  ['خبز','bread'], ['زبد','butter'], ['زبده','butter'], ['قشطه','cream'], ['عدس','lentils'],
+  ['فول','beans'], ['صلصه','sauce'], ['خل','vinegar'], ['ميه','water'], ['دجاج','chicken'],
+  ['شعريه','pasta'], ['بسله','peas'], ['لوبيا','beans'], ['شاي','tea'], ['قهوه','coffee'], ['مياه','water'],
+  ['عصير','juice'], ['شيبسي','chips'], ['بسكويت','biscuit'], ['شوكولاته','chocolate'],
+  ['صابون','soap'], ['شامبو','shampoo'], ['مناديل','tissue'], ['مسحوق','detergent'],
+  ['بيض','eggs'], ['فراخ','chicken'], ['لحمه','meat'], ['سمك','fish'], ['بطاطس','potato'],
+  ['طماطم','tomato'], ['بصل','onion'], ['تفاح','apple'], ['موز','banana'], ['برتقان','orange'],
+  ['فراوله','strawberry'], ['حفاضات','diapers'], ['عسل','honey'], ['تونة','tuna'],
+  ['مربى','jam'], ['نسكافيه','nescafe'], ['مكواه','iron'], ['فرن','oven'],
+  ['تلاجه','refrigerator'], ['غساله','washing machine'], ['مروحه','fan'], ['خلاط','blender'],
+  ['كاتيل','kettle'], ['تلفزيون','tv'], ['شاشه','screen'], ['لابتوب','laptop'],
+  ['موبايل','mobile'], ['سماعه','headphone'], ['شاحن','charger'], ['كابل','cable'],
+  ['باور بانك','power bank'], ['ماوس','mouse'], ['كيبورد','keyboard'], ['طابعه','printer'],
+  ['راوتر','router'], ['كاميرا','camera'], ['ميكروويف','microwave'], ['قلايه','fryer'],
+  ['دفايه','heater'], ['مكنسه','vacuum'], ['كريستال','crystal'], ['عافيه','afia'],
+  ['جهينه','juhayna'], ['دومتي','domty'], ['بيتي','beyti'], ['نستله','nestle'],
+  ['ليبتون','lipton'], ['بيبسي','pepsi'], ['كوكاكولا','coca cola'], ['شيبسي','chipsy'],
+  ['ليز','lays'], ['دوريتوس','doritos'], ['كادبوري','cadbury'], ['جالاكسي','galaxy'],
+  ['اولكر','ulker'], ['هاينز','heinz'], ['بريل','persil'], ['اريال','ariel'],
+  ['كلوروكس','clorox'], ['سيلك','silk'], ['هيرو','hero'], ['فاين','fine'], ['المراعي','almarai'],
+];
+
+// Every form of the query worth trying: as typed, plus each known term swapped into
+// the other script. Capped, because a long query should not explode into dozens.
+function searchForms(qn) {
+  const forms = new Set([qn]);
+  for (const [ar, en] of BILINGUAL) {
+    for (const f of [...forms]) {
+      if (f.includes(ar)) forms.add(f.split(ar).join(' ' + en + ' '));
+      if (f.includes(en)) forms.add(f.split(en).join(' ' + ar + ' '));
+    }
+    if (forms.size >= 8) break;
+  }
+  return [...forms].map((f) => f.split(' ').filter(Boolean)).filter((t) => t.length);
+}
+const escRe = (t) => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+function tokenHit(pn, t) {
+  if (/^[0-9]+$/.test(t)) return new RegExp('(?:^|[^0-9])' + t + '(?![0-9])').test(pn);
+  // Three letters or fewer must be a whole word: "أرز" must not match "أرزوم", and
+  // "زيت" must not match "زيتون". Longer words may sit inside a longer word.
+  if (t.length <= 3) return tokenWord(pn, t);
+  return pn.includes(t);
+}
+function tokenWord(pn, t) {
+  return new RegExp('(?:^|[^\\p{L}\\p{N}])' + escRe(t) + '(?![\\p{L}\\p{N}])', 'u').test(pn);
+}
+function matchForm(pn, forms) {
+  for (const f of forms) if (f.every((t) => tokenHit(pn, t))) return f;
+  return null;
+}
+// 3 the whole phrase as typed, 2 every word present as a word, 1 every word present
+// inside a longer word, 0 not a match. Ranking puts the exact ones first.
+function phraseHit(pn, qn) {
+  return new RegExp('(?:^|[^\\p{L}\\p{N}])' + escRe(qn) + '(?![\\p{L}\\p{N}])', 'u').test(pn);
+}
+function scoreOf(pn, qn, forms) {
+  if (phraseHit(pn, qn)) return 3;
+  const f = matchForm(pn, forms);
+  if (!f) return 0;
+  return f.every((t) => tokenWord(pn, t)) ? 2 : 1;
+}
+
 function render() {
   if (!DATA) return;
   if (VIEW === 'home') { renderHome(); return; }
   if (VIEW === 'search') {
-    const q = norm($('q').value);
+    const qn = norm($('q').value);
     const ul = $('results');
-    if (q.length < 2 && !FILTER) { ul.innerHTML = ''; $('count').textContent = ''; return; }
-    const toks = q.split(' ').filter(Boolean);
-    const all = DATA.products.filter((p) => (!FILTER || p.c === FILTER) && toks.every((t) => /^[0-9]+$/.test(t)
-      ? new RegExp('(?:^|[^0-9])' + t + '(?![0-9])').test(p._n)
-      : p._n.includes(t)))
-      .sort((a, b) => (b.o.length - a.o.length) || ((a.o[0] ? a.o[0].p : 0) - (b.o[0] ? b.o[0].p : 0)));
-    const hits = all.slice(0, 30);
-    $('count').innerHTML = (FILTER ? '<div class="filterline">' + esc(shelfLabel(FILTER)) + ' <button data-nofilter="1">شيل الفلتر</button></div>' : '') + (all.length
-      ? (all.length > hits.length ? 'لقينا ' + all.length + ' منتج، بنعرض أول ' + hits.length : 'لقينا ' + all.length + ' منتج')
-      : 'مفيش نتايج للكلمة دي');
-    ul.innerHTML = hits.map(productLi).join('');
+    if (qn.length < 2 && !FILTER) { ul.innerHTML = ''; $('count').textContent = ''; return; }
+    const pool = FILTER ? DATA.products.filter((p) => p.c === FILTER) : DATA.products;
+    const byCheap = (a, b) => (b.o.length - a.o.length) || ((a.o[0] ? a.o[0].p : 0) - (b.o[0] ? b.o[0].p : 0));
+    let list = [], total = 0, msg = '';
+    if (qn.length >= 2) {
+      const forms = searchForms(qn);
+      const all = [];
+      for (const p of pool) {
+        const sc = scoreOf(p._n, qn, forms);
+        if (sc) all.push({ p, sc });
+      }
+      all.sort((a, b) => (b.sc - a.sc) || byCheap(a.p, b.p));
+      total = all.length;
+      list = all.slice(0, 30).map((x) => x.p);
+      if (total) msg = total > list.length ? 'لقينا ' + total + ' منتج، بنعرض أول ' + list.length : 'لقينا ' + total + ' منتج';
+      else {
+        // Nothing carries every word. Say that plainly, then show what the strongest
+        // single word finds: the answer is "we do not have it", not a dead end.
+        const toks = qn.split(' ').filter(Boolean).sort((a, b) => b.length - a.length);
+        const near = pool.filter((p) => matchForm(p._n, searchForms(toks[0]))).sort(byCheap).slice(0, 12);
+        if (near.length) {
+          list = near;
+          msg = '<div class="filterline">مفيش نتايج للجملة كلها. دي نتايج فيها «' + esc(toks[0]) + '»:</div>';
+        } else msg = 'مفيش نتايج للكلمة دي';
+      }
+    } else {
+      list = pool.slice().sort(byCheap).slice(0, 30);
+    }
+    $('count').innerHTML = (FILTER ? '<div class="filterline">' + esc(shelfLabel(FILTER)) + ' <button data-nofilter="1">شيل الفلتر</button></div>' : '') + msg;
+    ul.innerHTML = list.map(productLi).join('');
   }
   if (VIEW === 'saved') {
     const ul = $('savedList');
