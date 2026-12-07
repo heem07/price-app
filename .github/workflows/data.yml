@@ -100,6 +100,8 @@ jobs:
           gh release create "$TAG" dist/prices.json dist/version.json --title "data $TAG" --notes "automated data run from workflow ${{ github.run_number }}"
           echo "TAG=$TAG" >> "$GITHUB_ENV"
       - name: Publish the data manifest
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           node -e "
             const fs = require('fs');
