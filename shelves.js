@@ -16,10 +16,12 @@ const SHELVES = [
 
 const STORE_SHELF = {
   // grocery and supermarkets
-  spinneys: 'sm', seoudi: 'sm', hyperone: 'sm', awadserag: 'sm', siam: 'sm',
+  spinneys: 'sm', seoudi: 'sm', hyperone: 'sm', siam: 'sm',
   // electronics and appliances
   dream2000: 'el', darelcomputer: 'el', kimostore: 'el', smartkoshk: 'el',
   compumarts: 'el', prifix: 'el', zoka: 'el', tradelinestores: 'el',
+  // عوض سراج is an appliance shop (fans, ovens, fryers), not a grocery one.
+  awadserag: 'el',
   // department store: electronics-led, refined by its own sub-category slugs
   elghazawy: 'el',
   // pharmacies
