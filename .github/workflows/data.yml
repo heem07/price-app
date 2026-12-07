@@ -11,6 +11,10 @@ on:
         type: boolean
         default: false
 
+concurrency:
+  group: site-publish
+  cancel-in-progress: false
+
 permissions:
   contents: write
 
@@ -106,12 +110,14 @@ jobs:
               pricesUrl: 'https://github.com/heem07/price-app/releases/download/' + process.env.TAG + '/prices.json',
               built: new Date().toISOString()
             };
-            fs.writeFileSync('data.json', JSON.stringify(out));
+            fs.writeFileSync('dist/data.json', JSON.stringify(out));
             console.log(JSON.stringify(out));
           "
           git config user.name "price-app bot"
           git config user.email "actions@users.noreply.github.com"
-          # The pointer may only move forward. scripts/publish-manifest.sh compares this
-          # run's dataVersion with the one on main on every attempt and refuses an older
-          # or equal candidate, so a slow run finishing last cannot roll the app back.
-          bash scripts/publish-manifest.sh "$TAG"
+          # The pointer may only move forward: scripts/publish-site.sh compares this run's
+          # dataVersion with the one already live and refuses an older or equal candidate,
+          # so a slow run finishing last cannot roll the app back. It publishes the app files
+          # plus this run's data files as a single commit on the gh-pages branch that Pages
+          # serves, which keeps 23 MB price blobs out of main's history.
+          bash scripts/publish-site.sh "$TAG" dist
