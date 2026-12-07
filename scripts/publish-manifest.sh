@@ -91,12 +91,20 @@ PYW
 git config user.name "price-app bot"
 git config user.email "actions@users.noreply.github.com"
 
+# The web app fetches prices.json from the site itself, so the site's copy has to be
+# this run's bundle. dist/prices.json is what the release serves, but `git reset --hard`
+# below restores the repo's old copy, so keep the fresh files outside the tree first.
+FRESH_PRICES="$(mktemp)"
+FRESH_VERSION="$(mktemp)"
+cp dist/prices.json "$FRESH_PRICES"
+cp dist/version.json "$FRESH_VERSION"
+
 for i in 1 2 3 4 5 6; do
   git fetch origin "$BRANCH" --quiet
   git reset --hard "origin/$BRANCH" --quiet
   PUBLISHED="$(git show "origin/$BRANCH:data.json" 2>/dev/null || echo '{}')"
   if [ "$i" = 1 ]; then
-    warn_on_shrink "$CANDIDATE" "$PUBLISHED" dist/prices.json || true
+    warn_on_shrink "$CANDIDATE" "$PUBLISHED" "$FRESH_PRICES" || true
   fi
   if ! newer_than_published "$CANDIDATE" "$PUBLISHED"; then
     echo "::warning::refusing to publish $TAG: an equal or newer bundle is already live"
@@ -105,7 +113,9 @@ for i in 1 2 3 4 5 6; do
     exit 0
   fi
   printf '%s' "$CANDIDATE" > data.json
-  git add data.json
+  cp "$FRESH_PRICES" prices.json
+  cp "$FRESH_VERSION" version.json
+  git add data.json prices.json version.json
   git commit -m "data manifest $TAG" --quiet
   if git push --quiet origin "HEAD:$BRANCH"; then
     echo "published $TAG on attempt $i"
