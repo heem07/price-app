@@ -37,6 +37,17 @@ function mergeData(fresh, old, opts) {
   }
   const products = [...byKey.values()];
   const today = syncedAt.slice(0, 10);
+  // Shelf counts are recomputed over the merged set: a product carried over from the
+  // previous file may not know its shelf yet, and a count that ignores that would lie.
+  const shelfList = fresh.shelfList || [];
+  const shelves = {};
+  for (const sh of shelfList) shelves[sh.id] = 0;
+  let shelved = 0;
+  for (const p of products) {
+    if (!p.c) continue;
+    shelves[p.c] = (shelves[p.c] || 0) + 1;
+    shelved++;
+  }
   const out = {
     schema: fresh.schema || 1,
     built: fresh.built,
@@ -44,9 +55,11 @@ function mergeData(fresh, old, opts) {
     syncedAt,
     count: products.length,
     freshness: summarize(products, today),
+    shelves,
+    shelfList,
     products,
   };
-  return { out, carried, crawled: (fresh.products || []).length };
+  return { out, carried, crawled: (fresh.products || []).length, shelved };
 }
 
 function main() {
@@ -59,7 +72,7 @@ function main() {
   } catch (e) {
     console.log('no previous prices.json, publishing the crawl as it is');
   }
-  const { out, carried, crawled } = mergeData(fresh, old);
+  const { out, carried, crawled, shelved } = mergeData(fresh, old);
   fs.writeFileSync(NEW, JSON.stringify(out));
   fs.writeFileSync(
     'dist/version.json',
@@ -70,9 +83,12 @@ function main() {
       syncedAt: out.syncedAt,
       count: out.count,
       freshness: out.freshness,
+      shelves: out.shelves,
+      shelfList: out.shelfList,
     })
   );
-  console.log('merged: crawl=' + crawled + ' carried=' + carried + ' total=' + out.count);
+  console.log('merged: crawl=' + crawled + ' carried=' + carried + ' total=' + out.count + ' shelved=' + shelved);
+  console.log('shelves: ' + JSON.stringify(out.shelves));
   console.log('freshness: ' + JSON.stringify(out.freshness));
 }
 
