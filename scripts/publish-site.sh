@@ -66,12 +66,13 @@ if not candidate:
 if candidate > published:
     sys.exit(0)
 if candidate == published:
-    print('::warning::nothing to publish: %s is already live' % candidate); sys.exit(2)
+    # Same data, but the app files may have changed, so publish anyway: the commit is
+    # idempotent and the branch stays one commit deep.
+    print('::warning::data is unchanged (%s); publishing app files only' % candidate); sys.exit(0)
 print('::error::refusing to publish %s: %s is already live, data would go backwards' % (candidate, published))
 sys.exit(3)
 PY
   rc=$?
-  if [ "$rc" -eq 2 ]; then echo "nothing to publish: live data is already this bundle"; exit 0; fi
   if [ "$rc" -ne 0 ]; then exit 1; fi
 fi
 
