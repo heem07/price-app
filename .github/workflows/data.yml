@@ -99,6 +99,9 @@ jobs:
             echo "republishing $TAG_SRC"
             gh release download "$TAG_SRC" --repo "$GITHUB_REPOSITORY" --dir dist --clobber \
               --pattern prices.json --pattern version.json
+            # Keep the source tag so the manifest points at the release that actually holds
+            # these bytes, and so no duplicate release is created for an unchanged bundle.
+            echo "TAG=$TAG_SRC" >> "$GITHUB_ENV"
           else
             node canonical.js
             node publish.js
@@ -109,6 +112,7 @@ jobs:
         if: ${{ !inputs.restamp }}
         run: node scripts/merge-data.js
       - name: Publish the data files as a release asset
+        if: ${{ !inputs.restamp }}
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
