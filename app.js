@@ -32,6 +32,7 @@ const STORE_AR = {amazon:'أمازون', elghazawy:'الغزاوي', spinneys:'�
 const TRACKED = ['amazon'];                 // tracked stores the catalog may carry no prices from
 const storeAr = (id) => STORE_AR[id] || id;
 let STORE_LAST = {};                        // st -> newest seen date present in the bundle
+let HAS_DATES = false;                      // does this bundle carry check dates at all?
 
 function stampLine(d) {
   const v = new Date(d.verified || d.built);
@@ -44,9 +45,13 @@ async function loadData(force) {
   if (!r.ok) throw new Error('http ' + r.status);
   DATA = await r.json();
   STORE_LAST = {};
+  HAS_DATES = false;
   for (const p of DATA.products) {
     p._n = norm(p.t);
-    for (const o of p.o) if (o.seen && (!STORE_LAST[o.st] || o.seen > STORE_LAST[o.st])) STORE_LAST[o.st] = o.seen;
+    for (const o of p.o) if (o.seen) {
+      HAS_DATES = true;
+      if (!STORE_LAST[o.st] || o.seen > STORE_LAST[o.st]) STORE_LAST[o.st] = o.seen;
+    }
     // Best price per kilo/litre among this product's offers, when its offers carry one.
     // Used only to break ties between equally relevant results, never to hide a price.
     let best = null;
@@ -79,6 +84,9 @@ const ago = (d) => (d <= 0 ? 'النهاردة' : d === 1 ? 'امبارح' : d =
 // A price is only shown as trusted when it was checked recently. The state comes
 // from the data ('n' today, 'r' recent, 'o' stale, 'u' no date), never guessed here.
 function freshTag(o) {
+  // A bundle built before check dates existed cannot say a price is unavailable today;
+  // it can only say "review it", which is the honest label.
+  if (!HAS_DATES) return '<span class="ft ft-o">راجعه</span>';
   if (!o.seen || o.f === 'u') return '<span class="ft ft-x">غير متاح · تاريخ السعر مش معروف</span>';
   const days = Math.max(0, Math.round((Date.parse(TODAY) - Date.parse(o.seen)) / 86400000));
   if (o.f === 'o') return '<span class="ft ft-x">غير متاح · آخر سعر ' + ago(days) + '</span>';
@@ -88,6 +96,7 @@ function freshTag(o) {
 
 // The stores with no price checked today, named, so nothing is missing silently.
 function storeStatusLine() {
+  if (!HAS_DATES) return 'الأسعار دي من غير تواريخ فحص، فمش بنقدر نقول مين متاح النهاردة — راجعها قبل ما تعتمد عليها';
   const today = TODAY;
   const off = [];
   for (const st of Object.keys(STORE_LAST)) {
