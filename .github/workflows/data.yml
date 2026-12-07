@@ -3,7 +3,12 @@ name: data
 on:
   schedule:
     - cron: '0 3 * * *'
+    # Two evening slots 30 minutes apart: GitHub's cron drops the 19:00 UTC slot often
+    # (measured, see docs/run-latency.jsonl), and a second fire is harmless because a
+    # publish is idempotent and forward-only (scripts/publish-site.sh refuses an equal or
+    # older dataVersion) and the site-publish concurrency group serialises the two runs.
     - cron: '0 19 * * *'
+    - cron: '30 19 * * *'
   workflow_dispatch:
     inputs:
       restamp:
