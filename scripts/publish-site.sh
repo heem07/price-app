@@ -17,7 +17,15 @@ set -uo pipefail
 TAG="${1:?usage: publish-site.sh <tag> [dist-dir]}"
 DIST="${2:-dist}"
 SITE_BRANCH="${SITE_BRANCH:-gh-pages}"
-REPO_URL="${SITE_REMOTE:-https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}.git}"
+REPO_URL="${SITE_REMOTE:-}"
+if [ -z "$REPO_URL" ]; then
+  TOKEN="${GITHUB_TOKEN:-${GH_TOKEN:-}}"
+  if [ -z "$TOKEN" ]; then
+    echo "::error::no token to push the site branch (set GH_TOKEN from secrets.GITHUB_TOKEN)"
+    exit 1
+  fi
+  REPO_URL="https://x-access-token:${TOKEN}@github.com/${GITHUB_REPOSITORY:-heem07/price-app}.git"
+fi
 DATA_FILES="data.json prices.json version.json latest.json"
 
 WORK="$(mktemp -d)"
@@ -27,6 +35,8 @@ trap cleanup EXIT
 
 git init -q "$WORK"
 cd "$WORK" || exit 1
+git config user.name "price-app bot"
+git config user.email "actions@users.noreply.github.com"
 git remote add origin "$REPO_URL"
 
 LIVE=""
