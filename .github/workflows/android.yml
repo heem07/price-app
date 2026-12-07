@@ -115,6 +115,8 @@ jobs:
           name: price-app build ${{ github.run_number }}
           files: price-app.apk
       - name: Publish latest.json
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           VC=$(( ${{ github.run_number }} * 10 + 1 ))
           mkdir -p dist
