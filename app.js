@@ -28,20 +28,8 @@ function stampLine(d) {
   $('stamp').textContent = 'آخر تحديث للأسعار: ' + dt + ' · ' + fmt(d.count) + ' منتج';
 }
 
-// The manifest is the pointer: data.json names the newest bundle and its stamp, so the
-// app follows the last good data run instead of whatever prices.json happens to sit next
-// to it. The bundle itself is a release asset; the phone keeps it and only re-downloads
-// when the stamp changes. Falls back to a local prices.json if the manifest is missing.
 async function loadData(force) {
-  let src = 'prices.json', stamp = null;
-  try {
-    const rm = await fetch('data.json', force ? {cache: 'no-store'} : {});
-    if (rm.ok) {
-      const man = await rm.json();
-      if (man && man.pricesUrl) { src = man.pricesUrl; stamp = man.dataVersion || null; }
-    }
-  } catch {}
-  const r = await fetch(src, force ? {cache: 'no-store'} : {});
+  const r = await fetch('prices.json', force ? {cache: 'no-store'} : {});
   if (!r.ok) throw new Error('http ' + r.status);
   DATA = await r.json();
   for (const p of DATA.products) {
@@ -55,17 +43,17 @@ async function loadData(force) {
     }
     p._u = best;
   }
-  LS.set('built', stamp || DATA.built);
+  LS.set('built', DATA.built);
   stampLine(DATA);
   render();
 }
 
 async function checkUpdate() {
   try {
-    const r = await fetch('data.json', {cache: 'no-store'});
+    const r = await fetch('version.json', {cache: 'no-store'});
     if (!r.ok) return;
     const m = await r.json();
-    if (m && m.dataVersion && m.dataVersion !== LS.get('built', null)) {
+    if (m && m.built && m.built !== LS.get('built', null)) {
       await loadData(true);
       toast('تم تحديث الأسعار');
     }
