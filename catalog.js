@@ -64,52 +64,112 @@ async function getText(url) {
   return res.text();
 }
 
-// ---------- Magento (Spinneys + Seoudi): empty-search pagination, 100/page ----------
+// ---------- Magento (Spinneys, Seoudi, HyperOne) --------------------------------
+// Two phases per store, grocery first.
+// Phase 1 walks the store's own grocery categories by category id. The empty-search
+// endpoint we used before only returns products that are visible to search and caps
+// at 10,000, which is why the grocery shelves arrived about a quarter full.
+// Phase 2 takes the rest of the catalogue through the empty search, as before.
+const SIZE = 100;
+const GROCERY = /grocery|food|dairy|cheese|egg|fruit|vegetable|beverage|drink|juice|frozen|meat|poultry|fish|bakery|cleaning|household|cupboard|coffee|tea|water|snack|sweet|chocolate|biscuit|breakfast|cooking|sauce|spice|rice|pasta|oil|baby|health|beauty|personal care|fresh/i;
+const CATS_QUERY = `{categories(filters:{},pageSize:1000){items{uid name level children_count product_count}}}`;
 const MAGENTO_QUERY = `query C($p: Int!, $s: Int!) {
   products(search: "", pageSize: $s, currentPage: $p) {
     total_count
     items { name sku url_key categories { name } image { url } price_range { minimum_price { final_price { value } regular_price { value } } } }
   }
 }`;
-const SIZE = 100;
+const CAT_QUERY = `query K($c: String!, $p: Int!, $s: Int!) {
+  products(filter: { category_uid: { eq: $c } }, pageSize: $s, currentPage: $p) {
+    total_count
+    items { name sku url_key categories { name } image { url } price_range { minimum_price { final_price { value } regular_price { value } } } }
+  }
+}`;
+
+function magentoRow(it, site) {
+  const mp = it.price_range && it.price_range.minimum_price;
+  const fp = mp && mp.final_price, reg = mp && mp.regular_price;
+  if (!it.sku || !fp || !(fp.value > 0)) return null;
+  return {
+    id: it.sku, title: it.name, price: fp.value,
+    oldPrice: reg && reg.value > fp.value ? reg.value : null,
+    url: it.url_key ? site + it.url_key : null,
+    image: it.image ? it.image.url : null,
+    cats: (it.categories || []).map((c) => c.name).filter(Boolean).slice(0, 8),
+  };
+}
+
+async function magentoPost(endpoint, query, variables) {
+  const res = await fetch(endpoint, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'Store': 'default', 'User-Agent': UA['User-Agent'] },
+    body: JSON.stringify({ query, variables }),
+    signal: AbortSignal.timeout(30000),
+  });
+  if (!res.ok) throw new Error('HTTP ' + res.status);
+  return res.json();
+}
 
 async function crawlMagento(endpoint, site, cursor, budget, errors) {
   const found = [];
   let used = 0;
-  const total = cursor.total || 9999;
-  while (used < budget) {
-    const page = cursor.nextPage;
-    if (page * SIZE - SIZE >= total && cursor.total) break;
-    let data;
+  if (!cursor.phase) cursor.phase = 'cats';
+  if (cursor.phase === 'cats' && !cursor.cats) {
     try {
-      data = await getJSON(endpoint, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'Store': 'default', 'User-Agent': UA['User-Agent'] },
-        body: JSON.stringify({ query: MAGENTO_QUERY, variables: { p: page, s: SIZE } }),
-        signal: AbortSignal.timeout(25000),
-      });
-    } catch (e) { errors.push(`magento page ${page}: ${e.message}`); break; }
-    used++;
-    const prod = data && data.data && data.data.products;
-    const items = prod ? prod.items : [];
-    if (prod && prod.total_count) cursor.total = prod.total_count;
-    if (!items.length) { cursor.done = true; break; }
-    for (const it of items) {
-      const mp = it.price_range && it.price_range.minimum_price;
-      const fp = mp && mp.final_price, reg = mp && mp.regular_price;
-      if (!it.sku || !fp || !(fp.value > 0)) continue;
-      found.push({
-        id: it.sku, title: it.name, price: fp.value,
-        oldPrice: reg && reg.value > fp.value ? reg.value : null,
-        url: it.url_key ? site + it.url_key : null,
-        image: it.image ? it.image.url : null,
-        // The store's own category path for this product. Captured, never invented.
-        cats: (it.categories || []).map((c) => c.name).filter(Boolean).slice(0, 8),
-      });
+      const data = await magentoPost(endpoint, CATS_QUERY, {});
+      used++;
+      const items = (((data || {}).data || {}).categories || {}).items || [];
+      const pick = (lvl) => items.filter((c) => c.level === lvl && c.product_count > 0 && GROCERY.test(c.name));
+      const list = pick(2).length ? pick(2) : pick(3);
+      cursor.cats = list.map((c) => ({ uid: c.uid, name: c.name, count: c.product_count }));
+      cursor.ci = 0; cursor.cpage = 1;
+      if (!cursor.cats.length) cursor.phase = 'all';
+      else console.log(`  grocery categories: ${cursor.cats.length} (${cursor.cats.reduce((a, c) => a + c.count, 0)} listings)`);
+    } catch (e) {
+      errors.push('magento categories: ' + e.message);
+      cursor.cats = []; cursor.phase = 'all';
     }
-    cursor.nextPage = page + 1;
-    if (cursor.total && cursor.nextPage * SIZE - SIZE >= cursor.total) { cursor.done = true; break; }
+  }
+  // Phase 1 - the grocery shelves, page by page, by category id.
+  while (used < budget && cursor.phase === 'cats') {
+    const cat = (cursor.cats || [])[cursor.ci];
+    if (!cat) { cursor.phase = 'all'; cursor.nextPage = cursor.nextPage || 1; break; }
+    let prod;
+    try {
+      const data = await magentoPost(endpoint, CAT_QUERY, { c: cat.uid, p: cursor.cpage, s: SIZE });
+      prod = ((data || {}).data || {}).products;
+    } catch (e) {
+      errors.push(`magento ${cat.name} page ${cursor.cpage}: ${e.message}`);
+      cursor.ci++; cursor.cpage = 1; await sleep(POLITE_MS); continue;
+    }
+    used++;
+    const items = prod ? prod.items : [];
+    if (!items.length) { cursor.ci++; cursor.cpage = 1; continue; }
+    for (const it of items) { const row = magentoRow(it, site); if (row) found.push(row); }
+    cursor.cpage++;
+    if (prod && prod.total_count && (cursor.cpage - 1) * SIZE >= prod.total_count) { cursor.ci++; cursor.cpage = 1; }
     await sleep(POLITE_MS);
+  }
+  // Phase 2 - the rest of the catalogue through the search index, as before.
+  if (cursor.phase === 'all') {
+    if (!cursor.nextPage) cursor.nextPage = 1;
+    while (used < budget) {
+      const page = cursor.nextPage;
+      if (cursor.total && page * SIZE - SIZE >= cursor.total) { cursor.done = true; break; }
+      let prod;
+      try {
+        const data = await magentoPost(endpoint, MAGENTO_QUERY, { p: page, s: SIZE });
+        prod = ((data || {}).data || {}).products;
+      } catch (e) { errors.push(`magento page ${page}: ${e.message}`); break; }
+      used++;
+      const items = prod ? prod.items : [];
+      if (prod && prod.total_count) cursor.total = prod.total_count;
+      if (!items.length) { cursor.done = true; break; }
+      for (const it of items) { const row = magentoRow(it, site); if (row) found.push(row); }
+      cursor.nextPage = page + 1;
+      if (cursor.total && cursor.nextPage * SIZE - SIZE >= cursor.total) { cursor.done = true; break; }
+      await sleep(POLITE_MS);
+    }
   }
   return { found, used };
 }
