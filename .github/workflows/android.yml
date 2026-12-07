@@ -3,15 +3,32 @@ name: android
 on:
   push:
     branches: [ main ]
-    paths-ignore:
-      # A data run commits the pointer and the site's price file; neither changes the
-      # app, so neither should rebuild and republish the APK.
-      - 'data.json'
-      - 'prices.json'
-      - 'version.json'
-      - 'latest.json'
-      - 'dist/**'
+    # Only a change that actually ships inside the APK rebuilds it. Data runs publish to the
+    # gh-pages site branch and never touch main, and edits to scripts, workflows or docs do
+    # not change the app, so neither should burn a build number.
+    paths:
+      - 'app.js'
+      - 'index.html'
+      - 'style.css'
+      - 'sw.js'
+      - 'manifest.webmanifest'
+      - 'icon.svg'
+      - 'icon-192.png'
+      - 'icon-512.png'
+      - 'shelves.js'
+      - 'native-data.js'
+      - 'native-update.js'
+      - 'native-diag.js'
+      - 'native-diag2.js'
+      - 'capacitor.config.json'
+      - 'package.json'
+      - 'native/**'
+      - 'scripts/patch-android.py'
   workflow_dispatch:
+
+concurrency:
+  group: site-publish
+  cancel-in-progress: false
 
 permissions:
   contents: write
@@ -100,24 +117,14 @@ jobs:
       - name: Publish latest.json
         run: |
           VC=$(( ${{ github.run_number }} * 10 + 1 ))
-          printf '{"versionCode": %s, "versionName": "1.0.%s", "apkUrl": "https://github.com/heem07/price-app/releases/download/build-%s/price-app.apk", "published": "%s"}\n' "$VC" "${{ github.run_number }}" "${{ github.run_number }}" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > latest.json
-          cat latest.json
+          mkdir -p dist
+          printf '{"versionCode": %s, "versionName": "1.0.%s", "apkUrl": "https://github.com/heem07/price-app/releases/download/build-%s/price-app.apk", "published": "%s"}\n' "$VC" "${{ github.run_number }}" "${{ github.run_number }}" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > dist/latest.json
+          cat dist/latest.json
           git config user.name "price-app bot"
           git config user.email "actions@users.noreply.github.com"
-          git add latest.json
-          if git diff --cached --quiet; then
-            echo "latest.json unchanged"
-          else
-            git commit -m "publish latest.json build-${{ github.run_number }}"
-            for i in 1 2 3 4 5 6; do
-              if git pull --rebase origin main && git push; then
-                echo "pushed on attempt $i"
-                break
-              fi
-              echo "push attempt $i failed, retrying"
-              sleep 5
-            done
-          fi
+          # The site (app files + data files) is one commit on gh-pages; this only swaps
+          # latest.json inside it, so the updater's pointer and the site never disagree.
+          bash scripts/publish-site.sh "build-${{ github.run_number }}" dist
 
   emulator:
     needs: build
