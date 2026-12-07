@@ -45,6 +45,49 @@ sys.exit(1)
 PY
 }
 
+# Warn, never block, when the catalog shrinks sharply against what is live. A real
+# shrink after a store outage is legitimate and must still publish; the point is to
+# make it visible on the run, with the stores that account for it.
+warn_on_shrink() {
+  python3 - "$1" "$2" "${3:-dist/prices.json}" <<'PYW'
+import collections, json, sys, urllib.request
+
+candidate, published, candidate_path = sys.argv[1], sys.argv[2], sys.argv[3]
+try:
+    cand = json.loads(candidate)
+    pub = json.loads(published)
+except Exception:
+    sys.exit(0)
+cand_count, pub_count = cand.get('count') or 0, pub.get('count') or 0
+if not pub_count or not cand_count or cand_count >= pub_count * 0.85:
+    sys.exit(0)
+drop = round((pub_count - cand_count) * 100.0 / pub_count, 1)
+detail = ''
+try:
+    with open(candidate_path, 'rb') as fh:
+        cand_bundle = json.load(fh)
+    with urllib.request.urlopen(pub.get('pricesUrl'), timeout=90) as resp:
+        pub_bundle = json.load(resp)
+
+    def by_store(bundle):
+        counts = collections.Counter()
+        for product in bundle.get('products') or []:
+            for offer in product.get('offers') or []:
+                counts[offer.get('store')] += 1
+        return counts
+
+    now, before = by_store(cand_bundle), by_store(pub_bundle)
+    losses = sorted(((before[store] - now.get(store, 0), store) for store in before), reverse=True)
+    losses = [(lost, store) for lost, store in losses if lost > 0][:3]
+    if losses:
+        detail = ' Largest store drops: ' + ', '.join('%s -%d offers' % (store, lost) for lost, store in losses)
+except Exception as exc:
+    detail = ' (per-store detail unavailable: %s)' % type(exc).__name__
+print('::warning::catalog shrank %s%% (%d -> %d products) versus the published bundle; publishing anyway.%s'
+      % (drop, pub_count, cand_count, detail))
+PYW
+}
+
 git config user.name "price-app bot"
 git config user.email "actions@users.noreply.github.com"
 
@@ -52,6 +95,9 @@ for i in 1 2 3 4 5 6; do
   git fetch origin "$BRANCH" --quiet
   git reset --hard "origin/$BRANCH" --quiet
   PUBLISHED="$(git show "origin/$BRANCH:data.json" 2>/dev/null || echo '{}')"
+  if [ "$i" = 1 ]; then
+    warn_on_shrink "$CANDIDATE" "$PUBLISHED" dist/prices.json || true
+  fi
   if ! newer_than_published "$CANDIDATE" "$PUBLISHED"; then
     echo "::warning::refusing to publish $TAG: an equal or newer bundle is already live"
     echo "  candidate: $CANDIDATE"
