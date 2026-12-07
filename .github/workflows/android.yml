@@ -4,7 +4,11 @@ on:
   push:
     branches: [ main ]
     paths-ignore:
+      # A data run commits the pointer and the site's price file; neither changes the
+      # app, so neither should rebuild and republish the APK.
       - 'data.json'
+      - 'prices.json'
+      - 'version.json'
       - 'latest.json'
       - 'dist/**'
   workflow_dispatch:
