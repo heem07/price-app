@@ -70,15 +70,15 @@ jobs:
         run: |
           mkdir -p dist
           if [ "${{ inputs.restamp }}" = "true" ]; then
-            echo "restamp mode: republishing the current prices.json"
+            # Mechanism test only: republish the committed prices.json WITHOUT refreshing
+            # its stamp. Refreshing it was a real bug: on 2026-12-07 a restamp stamped a
+            # 54,457-product snapshot as newer than the 80,714-product bundle that was
+            # live, the freshness guard had no way to tell the content was old, and the
+            # app dropped back to the smaller catalog. A bundle's dataVersion must always
+            # be the time its prices were crawled, never the time it was republished.
+            echo "restamp mode: republishing the current prices.json with its original stamp"
             cp prices.json dist/prices.json
-            node -e "
-              const fs = require('fs');
-              const v = require('./version.json');
-              v.built = new Date().toISOString();
-              v.verified = v.built;
-              fs.writeFileSync('dist/version.json', JSON.stringify(v));
-            "
+            cp version.json dist/version.json
           else
             node canonical.js
             node publish.js
