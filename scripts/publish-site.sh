@@ -55,19 +55,24 @@ CANDIDATE=""
 [ -n "$DIST" ] && [ -f "$DIST/data.json" ] && CANDIDATE="$(cat "$DIST/data.json")"
 
 if [ -n "$CANDIDATE" ]; then
-  python3 - "$CANDIDATE" "$LIVE" <<'PY' || exit 0
+  python3 - "$CANDIDATE" "$LIVE" <<'PY'
 import json, sys
 def version(raw):
     try: return (json.loads(raw) or {}).get('dataVersion') or ''
     except Exception: return ''
 candidate, published = version(sys.argv[1]), version(sys.argv[2])
 if not candidate:
-    print('::error::candidate manifest has no dataVersion'); sys.exit(1)
+    print('::error::candidate manifest has no dataVersion'); sys.exit(3)
 if candidate > published:
     sys.exit(0)
-print('::warning::refusing to publish %s: %s is already live' % (candidate, published or '(none)'))
-sys.exit(1)
+if candidate == published:
+    print('::warning::nothing to publish: %s is already live' % candidate); sys.exit(2)
+print('::error::refusing to publish %s: %s is already live, data would go backwards' % (candidate, published))
+sys.exit(3)
 PY
+  rc=$?
+  if [ "$rc" -eq 2 ]; then echo "nothing to publish: live data is already this bundle"; exit 0; fi
+  if [ "$rc" -ne 0 ]; then exit 1; fi
 fi
 
 find "${WORK:?}" -mindepth 1 -maxdepth 1 ! -name .git -exec rm -rf {} +
@@ -81,9 +86,31 @@ git checkout -q --orphan site-new 2>/dev/null || true
 git add -A
 git commit -q -m "site $TAG" || { echo "::error::nothing to publish"; exit 1; }
 
+# A publish that changes nothing still exits 0, which is how a broken data publish stayed
+# invisible for hours on 2026-12-07. After pushing, read the branch back and compare the
+# blob of every data file this run committed against the blob the branch actually holds.
+# Byte identity is cheap to check: git compares content hashes, not the 24 MB file.
+verify_published() {
+  git fetch --depth 1 origin "$SITE_BRANCH" --quiet || {
+    echo "::error::pushed but cannot read $SITE_BRANCH back"; return 1; }
+  local f want got
+  for f in $DATA_FILES; do
+    [ -f "$f" ] || continue
+    want="$(git hash-object "$f")"
+    got="$(git rev-parse "FETCH_HEAD:$f" 2>/dev/null || echo missing)"
+    if [ "$want" != "$got" ]; then
+      echo "::error::$SITE_BRANCH:$f is not the file this run committed (committed $want, branch holds $got)"
+      return 1
+    fi
+  done
+  echo "verified: $SITE_BRANCH holds this run's data files byte for byte"
+  return 0
+}
+
 for i in 1 2 3 4 5; do
   if git push -q -f origin "HEAD:$SITE_BRANCH"; then
     echo "published site $TAG on attempt $i"
+    verify_published || { echo "::error::the branch does not hold what this run committed"; exit 1; }
     exit 0
   fi
   echo "push attempt $i failed, retrying"
