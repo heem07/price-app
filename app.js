@@ -22,6 +22,17 @@ let DATA = null, VIEW = 'home', FILTER = null;
 let saved = LS.get('saved', []);      // [{t, best, store}]
 let notes = LS.get('notes', []);      // [{ts, text, product}]
 
+// Stores the app compares, with Arabic labels. A store that has no price checked today
+// is shown as غير متاح rather than quietly disappearing: a missing price must never read
+// as "cheaper elsewhere". 'amazon' is tracked but the catalog has no prices from it.
+const STORE_AR = {amazon:'أمازون', elghazawy:'الغزاوي', spinneys:'سبينس', seoudi:'سعودي', hyperone:'هايبر وان',
+  kimostore:'كيمو ستور', dream2000:'دريم 2000', compumarts:'كمبيو مارتس', gardenia:'جاردينيا',
+  awadserag:'عوض سراج', tradeline:'ترايدلاين', darelcomputer:'دار الكمبيوتر', smartkoshk:'سمارت كوشك',
+  zoka:'ذكاء', siam:'سيام', prifix:'بريفيكس'};
+const TRACKED = ['amazon'];                 // tracked stores the catalog may carry no prices from
+const storeAr = (id) => STORE_AR[id] || id;
+let STORE_LAST = {};                        // st -> newest seen date present in the bundle
+
 function stampLine(d) {
   const v = new Date(d.verified || d.built);
   const dt = v.toLocaleDateString('ar-EG') + ' ' + v.toLocaleTimeString('ar-EG', {hour: '2-digit', minute: '2-digit'});
@@ -32,8 +43,10 @@ async function loadData(force) {
   const r = await fetch('prices.json', force ? {cache: 'no-store'} : {});
   if (!r.ok) throw new Error('http ' + r.status);
   DATA = await r.json();
+  STORE_LAST = {};
   for (const p of DATA.products) {
     p._n = norm(p.t);
+    for (const o of p.o) if (o.seen && (!STORE_LAST[o.st] || o.seen > STORE_LAST[o.st])) STORE_LAST[o.st] = o.seen;
     // Best price per kilo/litre among this product's offers, when its offers carry one.
     // Used only to break ties between equally relevant results, never to hide a price.
     let best = null;
@@ -66,18 +79,40 @@ const ago = (d) => (d <= 0 ? 'النهاردة' : d === 1 ? 'امبارح' : d =
 // A price is only shown as trusted when it was checked recently. The state comes
 // from the data ('n' today, 'r' recent, 'o' stale, 'u' no date), never guessed here.
 function freshTag(o) {
-  if (!o.seen || o.f === 'u') return '<span class="ft ft-o">راجعه</span>';
+  if (!o.seen || o.f === 'u') return '<span class="ft ft-x">غير متاح · تاريخ السعر مش معروف</span>';
   const days = Math.max(0, Math.round((Date.parse(TODAY) - Date.parse(o.seen)) / 86400000));
-  if (o.f === 'o') return '<span class="ft ft-o">راجعه · آخر فحص ' + ago(days) + '</span>';
+  if (o.f === 'o') return '<span class="ft ft-x">غير متاح · آخر سعر ' + ago(days) + '</span>';
   if (o.f === 'n' || days === 0) return '<span class="ft ft-n">اتأكد النهاردة</span>';
   return '<span class="ft ft-r">آخر فحص ' + ago(days) + '</span>';
+}
+
+// The stores with no price checked today, named, so nothing is missing silently.
+function storeStatusLine() {
+  const today = TODAY;
+  const off = [];
+  for (const st of Object.keys(STORE_LAST)) {
+    const seen = STORE_LAST[st];
+    if (seen && seen < today) {
+      const d = Math.max(0, Math.round((Date.parse(today) - Date.parse(seen)) / 86400000));
+      off.push(storeAr(st) + ' (آخر سعر ' + ago(d) + ')');
+    }
+  }
+  for (const st of TRACKED) if (!STORE_LAST[st]) off.push(storeAr(st) + ' (مفيش أسعار خالص)');
+  return off.length ? 'غير متاح النهاردة: ' + off.join(' · ') : '';
+}
+function paintStoreStatus() {
+  const el = $('storeStatus');
+  if (!el) return;
+  const t = storeStatusLine();
+  el.textContent = t;
+  el.classList.toggle('on', !!t);
 }
 
 function productLi(p) {
   const isSaved = saved.some((s) => s.t === p.t);
   const bestFresh = p.o[0] && (p.o[0].f === 'n' || p.o[0].f === 'r');
   const offers = p.o.map((o) =>
-    '<div class="offer"><span class="st">' + esc(o.st) + (o.u ? ' <a href="' + esc(o.u) + '" target="_blank" rel="noopener">فتح</a>' : '') + '</span>' +
+    '<div class="offer"><span class="st">' + esc(storeAr(o.st)) + (o.u ? ' <a href="' + esc(o.u) + '" target="_blank" rel="noopener">فتح</a>' : '') + '</span>' +
     '<span><span class="price">' + fmt(o.p) + ' ج</span>' +
     (o.up ? ' <span class="unit">' + o.up.value + ' ج/' + esc(o.up.per) + '</span>' : '') +
     (o.wz ? ' <span class="wz">الدستة ' + fmt(o.wz) + ' ج</span>' : '') +
@@ -310,6 +345,7 @@ function unitCmp(a, b) {
 
 function render() {
   if (!DATA) return;
+  paintStoreStatus();
   if (VIEW === 'home') { renderHome(); return; }
   if (VIEW === 'search') {
     const qn = norm($('q').value);
