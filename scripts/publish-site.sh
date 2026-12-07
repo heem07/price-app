@@ -16,6 +16,11 @@ set -uo pipefail
 
 TAG="${1:?usage: publish-site.sh <tag> [dist-dir]}"
 DIST="${2:-dist}"
+# Absolute, because this script changes directory into a temp worktree: a relative dist
+# path silently pointed at the wrong place and published the previous data files instead
+# of this run's (2026-12-07 21:03). If the directory does not exist, publish no data.
+DIST="$(cd "$DIST" 2>/dev/null && pwd)" || DIST=""
+if [ -n "$DIST" ]; then echo "data dir: $DIST"; else echo "data dir: none (app files only)"; fi
 SITE_BRANCH="${SITE_BRANCH:-gh-pages}"
 REPO_URL="${SITE_REMOTE:-}"
 if [ -z "$REPO_URL" ]; then
@@ -47,7 +52,7 @@ if git fetch --depth 1 origin "$SITE_BRANCH" --quiet 2>/dev/null; then
 fi
 
 CANDIDATE=""
-[ -f "$DIST/data.json" ] && CANDIDATE="$(cat "$DIST/data.json")"
+[ -n "$DIST" ] && [ -f "$DIST/data.json" ] && CANDIDATE="$(cat "$DIST/data.json")"
 
 if [ -n "$CANDIDATE" ]; then
   python3 - "$CANDIDATE" "$LIVE" <<'PY' || exit 0
@@ -70,7 +75,7 @@ git fetch --depth 1 origin main --quiet || { echo "::error::cannot fetch main"; 
 git checkout -q FETCH_HEAD -- . || { echo "::error::cannot read main tree"; exit 1; }
 
 for f in $DATA_FILES; do [ -f "$KEEP/$f" ] && cp "$KEEP/$f" "$f"; done
-for f in $DATA_FILES; do [ -f "$DIST/$f" ] && cp "$DIST/$f" "$f"; done
+for f in $DATA_FILES; do [ -n "$DIST" ] && [ -f "$DIST/$f" ] && cp "$DIST/$f" "$f"; done
 
 git checkout -q --orphan site-new 2>/dev/null || true
 git add -A
