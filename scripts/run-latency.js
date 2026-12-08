@@ -9,7 +9,7 @@ const fs = require('fs');
 const path = require('path');
 
 const REPO = 'heem07/price-app';
-const CRONS_UTC = [[3, 0], [19, 0]];            // the scheduled times in the workflow file
+const CRONS_UTC = [[3, 0], [19, 0], [19, 30]];  // the scheduled times in the workflow file
 const OUT = path.join(__dirname, '..', 'docs', 'run-latency.jsonl');
 
 function getJSON(url) {
@@ -47,6 +47,27 @@ function scheduledSlot(startedAt) {
       try { known.add(JSON.parse(line).run_id); } catch (e) {}
     }
   }
+  // A row written while its run was still going says in_progress forever, which reads as
+  // "maybe it never finished". Refresh those from the API whenever the run is still listed.
+  const state = new Map();
+  for (const r of data.workflow_runs || []) state.set(r.id, r.conclusion || r.status);
+  let rewritten = false;
+  const existing = [];
+  if (fs.existsSync(OUT)) {
+    for (const line of fs.readFileSync(OUT, 'utf8').split('\n')) {
+      if (!line.trim()) continue;
+      let row;
+      try { row = JSON.parse(line); } catch (e) { continue; }
+      const now = state.get(row.run_id);
+      if (now && row.conclusion !== now && ['in_progress', 'queued', 'pending', null].includes(row.conclusion)) {
+        row.conclusion = now;
+        rewritten = true;
+      }
+      existing.push(row);
+    }
+  }
+  if (rewritten) fs.writeFileSync(OUT, existing.map((r) => JSON.stringify(r)).join('\n') + '\n');
+
   const rows = [];
   for (const r of data.workflow_runs || []) {
     if (known.has(r.id)) continue;
