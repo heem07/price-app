@@ -138,6 +138,22 @@ function brandKeys(norm) {
   if (t[1]) k.add(t[0] + t[1]);
   return k;
 }
+// Multi-pack markers: "2x", "x2", "2*", "عرض 2", "عدد 2", "2 حبه", "توين باك". A single
+// bottle and a 2-pack are different products with different prices, and the size block
+// cannot see the difference when both titles carry the same litre size.
+function packCount(norm) {
+  const s = ' ' + norm + ' ';
+  let n = 1;
+  const take = (m) => { const v = parseInt(m, 10); if (v >= 2 && v <= 24) n = Math.max(n, v); };
+  for (const m of s.matchAll(/(\d+)\s*[x×*]/g)) take(m[1]);
+  for (const m of s.matchAll(/[x×*]\s*(\d+)/g)) take(m[1]);
+  for (const m of s.matchAll(/(?:عرض|عدد|باكيت|باكت|علبه|علبة)\s*(\d+)/g)) take(m[1]);
+  for (const m of s.matchAll(/(\d+)\s*(?:حبه|حبة|قطعه|قطعة|عبوه|عبوة)/g)) take(m[1]);
+  if (/\b(?:توين|دوبل)\s*باك|\b(?:twin|double)\s*pack/.test(s)) take(2);
+  if (/\b(?:تريبل|تربل)\s*باك|\btriple\s*pack/.test(s)) take(3);
+  return n;
+}
+
 function variantConflict(a, b) {
   const ka = a.bk !== undefined ? a.bk : (a.bk = brandKeys(a.norm));
   const kb = b.bk !== undefined ? b.bk : (b.bk = brandKeys(b.norm));
@@ -146,6 +162,9 @@ function variantConflict(a, b) {
     for (const k of ka) if (kb.has(k)) ok = true;
     if (!ok) return true; // different brand
   }
+  const pa = a.pack !== undefined ? a.pack : (a.pack = packCount(a.norm));
+  const pb = b.pack !== undefined ? b.pack : (b.pack = packCount(b.norm));
+  if (pa !== pb) return true; // one is a multi-pack, the other is not
   const wa = a.words || (a.words = wordSet(a.norm));
   const wb = b.words || (b.words = wordSet(b.norm));
   let inter = 0;
@@ -176,7 +195,6 @@ function loadAll() {
         store, id,
         title: p.t, price: p.price, old: p.old || null, url: p.url, img: p.img || null,
         last: p.last || null,
-        cats: p.cats || null,
         snap: db.updated || null,
         wz: p.wz || null,
         norm, core, size,
@@ -310,13 +328,9 @@ function build() {
         return o;
       })
       .sort((a, b) => (a.unitPrice && b.unitPrice ? a.unitPrice.value - b.unitPrice.value : a.price - b.price));
-    // The union of every member's store categories, kept so the publisher can put
-    // this product on a shelf without guessing from its title.
-    const cats = [...new Set(members.flatMap((m) => m.cats || []))].slice(0, 12);
     products.push({
       cid: 'c' + cid,
       title: rep.title,
-      cats,
       stores: stores.size,
       size: rep.size,
       bestUnitPrice: offers.find((o) => o.unitPrice)?.unitPrice || null,
