@@ -51,6 +51,24 @@ if git fetch --depth 1 origin "$SITE_BRANCH" --quiet 2>/dev/null; then
   LIVE="$(cat "$KEEP/data.json" 2>/dev/null || echo '{}')"
 fi
 
+# status.json is carried forward, not replaced: a shelf that failed yesterday keeps showing
+# until a run crawls that store cleanly. The run names the stores it crawled in `touched`,
+# and their old failures are dropped before this run's are added. The app also ignores
+# anything older than 36 hours, so a dead entry cannot live forever.
+if [ -n "$DIST" ] && [ -f "$DIST/status.json" ] && [ -f "$KEEP/status.json" ]; then
+  node -e 'const fs=require("fs");const nw=process.argv[1],old=process.argv[2];
+try{
+ const a=JSON.parse(fs.readFileSync(nw,"utf8"));
+ const b=JSON.parse(fs.readFileSync(old,"utf8"));
+ const f=Object.assign({},(b&&b.failures)||{});
+ for(const st of (a&&a.touched)||[]) for(const k of Object.keys(f)) if(k.split("|")[0]===st) delete f[k];
+ for(const k of Object.keys((a&&a.failures)||{})) f[k]=a.failures[k];
+ a.failures=f;
+ fs.writeFileSync(nw,JSON.stringify(a,null,1));
+ console.log("status.json merged: "+Object.keys(f).length+" failing shelves");
+}catch(e){console.log("status merge skipped: "+e.message);process.exit(0);}' "$DIST/status.json" "$KEEP/status.json" || true
+fi
+
 CANDIDATE=""
 [ -n "$DIST" ] && [ -f "$DIST/data.json" ] && CANDIDATE="$(cat "$DIST/data.json")"
 
