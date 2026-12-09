@@ -106,6 +106,9 @@ jobs:
             node canonical.js
             node publish.js
           fi
+          # The run's own failures travel with the bundle, so the app can say "temporarily
+          # unavailable" for a shelf that answered HTTP 500 instead of silently dropping it.
+          [ -f status.json ] && cp status.json dist/status.json || true
           ls -l dist/prices.json dist/version.json
           cat dist/version.json
       - name: Merge with the catalog the app already has
