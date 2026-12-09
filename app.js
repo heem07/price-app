@@ -94,6 +94,47 @@ function freshTag(o) {
   return '<span class="ft ft-r">آخر فحص ' + ago(days) + '</span>';
 }
 
+// A store whose crawl failed for some categories in the last published run. status.json is
+// written by the data run and shipped with the bundle. A failed category is not the same as a
+// store being offline, so it gets its own honest line instead of disappearing from the app.
+const CAT_AR = {rice:'أرز', sugar:'سكر', milk:'لبن', chicken:'فراخ', cheese:'جبنة', pasta:'مكرونة',
+  oil:'زيت', eggs:'بيض', soap:'صابون', flour:'دقيق', detergent:'منظفات', butter:'زبدة', ghee:'سمنة',
+  tea:'شاي', water:'مياه', juice:'عصير', yogurt:'زبادي', bread:'عيش', meat:'لحوم', fish:'أسماك',
+  phones:'موبايلات', laptop:'لابتوب', makeup:'مكياج', 'hair-care':'عناية بالشعر',
+  'personal-care':'عناية شخصية', 'all-fragrances':'عطور', 'skin-care':'عناية بالبشرة',
+  'kitchen-appliances':'أجهزة مطبخ', 'big-home-appliances':'أجهزة منزلية',
+  'home-appliances':'أجهزة منزلية', 'computer-units':'وحدات كمبيوتر', accessories:'إكسسوارات'};
+const catAr = (s) => CAT_AR[s] || String(s).replace(/-/g, ' ');
+let TEMP_OFF = {};   // store id -> [Arabic category labels] that failed in the last run
+
+// "elghazawy/rice: El Ghazawy HTTP 500" and "ghazawy phones: HTTP 500" are the two shapes
+// the pipeline records. Only server-side failures count; a 404 is a dead page, not a shelf.
+function parseFailures(texts) {
+  const out = {}, seen = {};
+  for (const raw of texts || []) {
+    const m = String(raw).match(/^([a-z0-9_-]+)[\/ ]([a-z0-9_-]+):\s*(.*)$/i);
+    if (!m) continue;
+    const store = m[1] === 'ghazawy' ? 'elghazawy' : m[1];
+    const cat = m[2];
+    if (!/\b(500|502|503|504|timeout|ETIMEDOUT|ECONNRESET|EAI_AGAIN)\b/i.test(m[3])) continue;
+    if (seen[store + '|' + cat]) continue;
+    seen[store + '|' + cat] = 1;
+    (out[store] = out[store] || []).push(catAr(cat));
+  }
+  return out;
+}
+
+async function loadStatus() {
+  try {
+    const r = await fetch('status.json', {cache: 'no-store'});
+    if (!r.ok) return;
+    const s = await r.json();
+    const runs = (s && s.runs) || {};
+    const fresh = Object.values(runs).filter((x) => x && x.at && (Date.now() - Date.parse(x.at)) < 36 * 3600 * 1000);
+    TEMP_OFF = parseFailures(fresh.flatMap((x) => x.errors || []));
+  } catch {}
+}
+
 // The stores with no price checked today, named, so nothing is missing silently.
 function storeStatusLine() {
   if (!HAS_DATES) return 'الأسعار دي من غير تواريخ فحص، فمش بنقدر نقول مين متاح النهاردة — راجعها قبل ما تعتمد عليها';
@@ -107,7 +148,13 @@ function storeStatusLine() {
     }
   }
   for (const st of TRACKED) if (!STORE_LAST[st]) off.push(storeAr(st) + ' (مفيش أسعار خالص)');
-  return off.length ? 'غير متاح النهاردة: ' + off.join(' · ') : '';
+  const parts = [];
+  if (off.length) parts.push('غير متاح النهاردة: ' + off.join(' · '));
+  const temp = Object.keys(TEMP_OFF)
+    .filter((st) => TEMP_OFF[st] && TEMP_OFF[st].length)
+    .map((st) => storeAr(st) + ': ' + TEMP_OFF[st].slice(0, 6).join('، ') + (TEMP_OFF[st].length > 6 ? ' وغيرها' : ''));
+  if (temp.length) parts.push('غير متاح مؤقتاً (المحل رد خطأ): ' + temp.join(' · '));
+  return parts.join(' · ');
 }
 function paintStoreStatus() {
   const el = $('storeStatus');
@@ -457,6 +504,8 @@ async function boot() {
   setState(DATA ? '' : 'بنحمّل الأسعار. الملف حوالي ٢ ميجا، بياخد لحظات أول مرة وبعدها بيتخزن على الموبايل.', true, false);
   try {
     await loadData(false);
+    await loadStatus();
+    paintStoreStatus();
     $('q').disabled = false;
     setState('');
     checkUpdate();
