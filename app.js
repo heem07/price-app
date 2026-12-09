@@ -129,8 +129,26 @@ async function loadStatus() {
     const r = await fetch('status.json', {cache: 'no-store'});
     if (!r.ok) return;
     const s = await r.json();
+    const CUTOFF = 36 * 3600 * 1000;
+    const now = Date.now();
+    if (s && s.failures && typeof s.failures === 'object') {
+      // Carry-forward map: "store|category" -> when it last failed. A shelf that failed keeps
+      // showing until a run crawls that store cleanly, and the age cutoff stops a dead entry
+      // from living forever.
+      const out = {};
+      for (const [k, when] of Object.entries(s.failures)) {
+        const parts = String(k).split('|');
+        const store = parts[0], cat = parts[1];
+        if (!store || !cat) continue;
+        const t = Date.parse(when);
+        if (!t || now - t > CUTOFF) continue;
+        (out[store] = out[store] || []).push(catAr(cat));
+      }
+      TEMP_OFF = out;
+      return;
+    }
     const runs = (s && s.runs) || {};
-    const fresh = Object.values(runs).filter((x) => x && x.at && (Date.now() - Date.parse(x.at)) < 36 * 3600 * 1000);
+    const fresh = Object.values(runs).filter((x) => x && x.at && (now - Date.parse(x.at)) < CUTOFF);
     TEMP_OFF = parseFailures(fresh.flatMap((x) => x.errors || []));
   } catch {}
 }
