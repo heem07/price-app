@@ -108,7 +108,31 @@ jobs:
           fi
           # The run's own failures travel with the bundle, so the app can say "temporarily
           # unavailable" for a shelf that answered HTTP 500 instead of silently dropping it.
-          [ -f status.json ] && cp status.json dist/status.json || true
+          if [ -f status.json ]; then
+            node -e '
+              const fs = require("fs");
+              const s = JSON.parse(fs.readFileSync("status.json", "utf8"));
+              const at = new Date().toISOString();
+              const failures = {};
+              const touched = [];
+              for (const [store, info] of Object.entries(s.sources || {})) {
+                if (info && info.at && Date.now() - Date.parse(info.at) < 60 * 60 * 1000) touched.push(store);
+              }
+              for (const info of Object.values(s.runs || {})) {
+                for (const e of (info.errors || [])) {
+                  const m = String(e).match(/^([a-z0-9_-]+)[\/ ]([a-z0-9_-]+):\s*(.*)$/i);
+                  if (!m) continue;
+                  if (!/\b(500|502|503|504|timeout|ETIMEDOUT|ECONNRESET|EAI_AGAIN)\b/i.test(m[3])) continue;
+                  const store = m[1] === "ghazawy" ? "elghazawy" : m[1];
+                  failures[store + "|" + m[2]] = at;
+                }
+              }
+              s.failures = failures;
+              s.touched = touched;
+              fs.writeFileSync("dist/status.json", JSON.stringify(s, null, 1));
+              console.log("status.json: " + Object.keys(failures).length + " failing shelves, " + touched.length + " stores crawled this run");
+            '
+          fi
           ls -l dist/prices.json dist/version.json
           cat dist/version.json
       - name: Merge with the catalog the app already has
