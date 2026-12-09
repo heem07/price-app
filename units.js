@@ -90,6 +90,8 @@ function parseSize(title) {
     if (base === 'ml' && (qty < 10 || qty > 20000)) continue;
     // bare "m" only counts when the number is in a plausible ml range
     if (unitTok === 'm' && (num < 50 || num > 5000)) continue;
+    // ... and only when it is not the tail of a model number: "DIR-812M", "SM-A546M"
+    if (unitTok === 'm' && m.index > 0 && t[m.index - 1] === '-') continue;
     if (!best || qty > best.qty) best = { qty, base };
   }
   if (best) return best;
