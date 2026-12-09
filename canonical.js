@@ -154,6 +154,63 @@ function packCount(norm) {
   return n;
 }
 
+
+// Identity tokens: model numbers that name exactly one product (LM207125, CH23838A,
+// KF-AF70RT-ES2, T10V1TEHG2). Numbers that only describe a product are dropped:
+// pure digits ("2000" wattage), digits+unit ("200مل", "800gm", "1500w"), and the
+// SPEC/CPU families. Two rows sharing an identity token inside one size block are the
+// same product; a shared series prefix with different suffixes (MGWH06-12MZLEG vs
+// MGWH06-12MZNEG, gas vs LPG) is not, which the subset test below rejects.
+const DIGIT_UNIT = /^\d+(?:[.,]\d+)?(?:مل|ملل|جم|جرام|كجم|كيلو|لتر|وات|واط|فولت|امبير|حصان|بوصه|انش|gm|g|kg|ml|l|w|watt|watts|v|volt|ah|mah|hp|inch|in|cm|mm|ltr|ltrs|litter|litre|pc|pcs|mbps|gbps|kbps|rpm|lm|nm|bar|psi|kpa)$/i;
+// Standards, not models: a WiFi class (AC1200), a sun-protection factor (SPF50) or a
+// generation (BE6500) is shared by products from different makers.
+const STANDARD_TOKEN = /^(?:a[cnx]\d{3,5}|be\d{3,5}|spf\d+\+?|upf\d+|pa\+*)$/i;
+function identTokens(norm) {
+  const out = new Set();
+  for (const t of norm.split(' ')) {
+    if (t.length < 4 || /^\d+$/.test(t)) continue;
+    if (!/\p{L}/u.test(t) || (t.match(/\d/g) || []).length < 2) continue;
+    if (SPEC_TOKEN.test(t) || CPU_TOKEN.test(t) || DIGIT_UNIT.test(t) || STANDARD_TOKEN.test(t)) continue;
+    out.add(t);
+  }
+  return out;
+}
+
+// Accessory markers change what is in the box for the same model number
+// ("YB-S62K" vs "YB-S62K GR", "with mill" vs "without mill").
+const NEG_RE = /(?:^|\s)(?:without|no|بدون|من غير)(?:\s|$)/;
+const ACC_WORDS = new Set(['grinder', 'mill', 'chopper', 'grater', 'beaker', 'bottle', 'jar', 'gr',
+  'كبه', 'مطحنه', 'مبشره', 'زجاجه', 'كوب', 'مفرمه']);
+function accSet(norm) {
+  const out = new Set();
+  for (const t of norm.split(' ')) if (ACC_WORDS.has(t)) out.add(t);
+  return out;
+}
+// Colour is a variant of the same model number, not a synonym for it: FP1000-BK and
+// FP1000-WH are one appliance in two colours, and the black one is not a cheaper
+// version of the white one. Arabic and English spellings map to one key.
+const COLOR_MAP = new Map([['black', 'black'], ['blk', 'black'], ['bk', 'black'], ['اسود', 'black'],
+  ['white', 'white'], ['wht', 'white'], ['wh', 'white'], ['ابيض', 'white'],
+  ['silver', 'silver'], ['sv', 'silver'], ['فضي', 'silver'], ['فضى', 'silver'],
+  ['gray', 'gray'], ['grey', 'gray'], ['gy', 'gray'], ['رمادي', 'gray'], ['رمادى', 'gray'],
+  ['red', 'red'], ['rd', 'red'], ['احمر', 'red'], ['blue', 'blue'], ['bl', 'blue'], ['ازرق', 'blue'],
+  ['green', 'green'], ['اخضر', 'green'], ['pink', 'pink'], ['وردي', 'pink'], ['rose', 'pink'],
+  ['gold', 'gold'], ['ذهبي', 'gold'], ['بني', 'brown'], ['brown', 'brown'], ['beige', 'beige']]);
+function colorSet(norm) {
+  const out = new Set();
+  for (const t of norm.split(' ')) { const c = COLOR_MAP.get(t); if (c) out.add(c); }
+  return out;
+}
+
+function disjoint(a, b) {
+  for (const t of a) if (b.has(t)) return false;
+  return true;
+}
+function subsetOf(a, b) {
+  for (const t of a) if (!b.has(t)) return false;
+  return true;
+}
+
 function variantConflict(a, b) {
   const ka = a.bk !== undefined ? a.bk : (a.bk = brandKeys(a.norm));
   const kb = b.bk !== undefined ? b.bk : (b.bk = brandKeys(b.norm));
@@ -273,13 +330,35 @@ function build() {
         const rb = bucket[b].r;
         if (rb.grams > ra.grams * (1 + SIZE_TOL)) break;
         if (!rb.tri) rb.tri = trigrams(rb.norm);
+        // A shared model number inside the same size block is an identity, not a
+        // similarity: two Arabic titles that both carry FAF-D1500B are one product
+        // however far apart the surrounding words are.
+        if (process.env.MODEL_ANCHOR !== '0') {
+          const ma0 = identTokens(ra.norm);
+          const mb0 = identTokens(rb.norm);
+          if (ma0.size && mb0.size && (subsetOf(ma0, mb0) || subsetOf(mb0, ma0))) {
+            const pa0 = ra.pack !== undefined ? ra.pack : (ra.pack = packCount(ra.norm));
+            const pb0 = rb.pack !== undefined ? rb.pack : (rb.pack = packCount(rb.norm));
+            // Same model number, but not the same box: one says "without mill" and the
+            // other does not, or each ships a different attachment (grinder vs beaker).
+            const na = NEG_RE.test(ra.norm), nb = NEG_RE.test(rb.norm);
+            const aa = accSet(ra.norm), ab = accSet(rb.norm);
+            const accClash = aa.size && ab.size && disjoint(aa, ab);
+            // A bare "GR" suffix marks the grinder bundle of the same model ("YB-S62K GR").
+            const ga = ra.norm.split(' ').includes('gr'), gb = rb.norm.split(' ').includes('gr');
+            const ca0 = colorSet(ra.norm), cb0 = colorSet(rb.norm);
+            const colorClash = ca0.size && cb0.size && disjoint(ca0, cb0);
+            if (pa0 === pb0 && na === nb && ga === gb && !accClash && !colorClash) { fuzzyUnion(bucket[a].i, bucket[b].i); continue; }
+          }
+        }
         // Two ways to be the same product: near-identical characters, or the same
         // word set with a few extra descriptors ("Heinz Tomato Ketchup" vs "Heinz Ketchup").
         let same = jaccard(ra.tri, rb.tri) >= MERGE_THRESHOLD;
         if (!same) {
           const wa = ra.words || (ra.words = wordSet(ra.norm));
           const wb = rb.words || (rb.words = wordSet(rb.norm));
-          same = containment(wa, wb) >= 0.8 && jaccard(wa, wb) >= 0.7;
+          const contJ = process.env.CONT_LOOSE === '1' ? 0.65 : 0.7;
+          same = containment(wa, wb) >= 0.8 && jaccard(wa, wb) >= contJ;
         }
         if (!same) continue;
         // Different digit tokens (storage, model, pack size) = different product.
