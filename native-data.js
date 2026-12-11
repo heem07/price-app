@@ -45,6 +45,21 @@
       var url = typeof input === 'string' ? input : (input && input.url) || '';
       var name = url.replace(/^\.\//, '').split('?')[0];
 
+      if (name === 'home.json') {
+        // The home payload is small, so it is the one data file worth fetching even on
+        // mobile data: it is what keeps the first screen from pulling the whole catalogue.
+        // Cellular falls back to whatever the APK bundled, and a missing bundle falls
+        // through to prices.json, which the handler below already serves.
+        if (onCellular()) return origFetch(input, init);
+        return origFetch(SITE + 'home.json?t=' + Date.now(), { cache: 'no-store' })
+          .then(function (r) {
+            if (!r.ok) throw new Error('http ' + r.status);
+            log('DATA home ok');
+            return r;
+          })
+          .catch(function () { return origFetch(input, init); });
+      }
+
       if (name === 'version.json') {
         var localP = origFetch(input, init).then(function (r) { return r.ok ? r.json() : null; }).catch(function () { return null; });
         return Promise.all([getManifest(), localP]).then(function (a) {
