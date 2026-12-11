@@ -48,6 +48,10 @@ function summarizeFreshness(products, today) {
 // A price with no date at all is always "check it".
 const DAY_MS = 86400000;
 const { SHELVES, shelfFor, ttlForShelf } = require('./shelves');
+// A product photo is never a shop's banner, logo or placeholder tile. Catching these by
+// name is crude but it fails safe: a dropped picture falls back to the letter tile, which
+// is honest, while a banner beside a price is a lie about what the product is.
+const BANNERISH = /(?:^|\/)(banners?|logos?|promos?|placeholders?|sprites?|noimage|no-image)(?:\/|$)/i;
 // Which shelf a product sits on, from the store it is cheapest at and the store's
 // own categories. The shelf then decides how long its prices stay trustworthy.
 
@@ -82,7 +86,7 @@ function build() {
     c: productShelf(p),
     // One picture per product: the first store offer that carries one. The crawlers have
     // always captured it; this line is what was missing between the crawl and the app.
-    i: ((p.offers || []).map((o) => o.img).filter(Boolean)[0]) || null,
+    i: ((p.offers || []).map((o) => o.img).filter(Boolean).filter((u) => !BANNERISH.test(u))[0]) || null,
     o: (() => {
       const ttl = ttlForShelf(productShelf(p));
       const seenList = (p.offers || []).map((o) => o.last).filter(Boolean).sort();
@@ -126,6 +130,14 @@ function build() {
   for (const sh of SHELVES) shelfCounts[sh.id] = 0;
   for (const p of products) shelfCounts[p.c] = (shelfCounts[p.c] || 0) + 1;
 
+  // A picture reused by dozens of unrelated products is a placeholder or a category
+  // banner, not a product photo. Dropping it is better than showing the same picture
+  // beside fifty different prices.
+  const imgUse = new Map();
+  for (const p of products) if (p.i) imgUse.set(p.i, (imgUse.get(p.i) || 0) + 1);
+  let droppedImg = 0;
+  for (const p of products) if (p.i && imgUse.get(p.i) > 20) { p.i = null; droppedImg++; }
+  if (droppedImg) console.log('publish: dropped ' + droppedImg + ' pictures reused across more than 20 products');
   const prices = { schema: SCHEMA, built, verified, syncedAt, count: products.length, freshness, shelves: shelfCounts, shelfList: SHELVES, products };
   fs.writeFileSync(path.join(DIST, 'prices.json'), JSON.stringify(prices));
   fs.writeFileSync(path.join(DIST, 'version.json'), JSON.stringify({ schema: SCHEMA, built, verified, syncedAt, count: products.length, freshness, shelves: shelfCounts, shelfList: SHELVES }));
