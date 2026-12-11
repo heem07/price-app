@@ -129,25 +129,6 @@ function build() {
   const prices = { schema: SCHEMA, built, verified, syncedAt, count: products.length, freshness, shelves: shelfCounts, shelfList: SHELVES, products };
   fs.writeFileSync(path.join(DIST, 'prices.json'), JSON.stringify(prices));
   fs.writeFileSync(path.join(DIST, 'version.json'), JSON.stringify({ schema: SCHEMA, built, verified, syncedAt, count: products.length, freshness, shelves: shelfCounts, shelfList: SHELVES }));
-  // The home screen does not need the whole catalogue: the grocery comparison pool, the
-  // counters and the shelf counts are enough for the hero and every row. Shipped as its
-  // own small file so the phone paints at once and pulls the full 34 MB only when someone
-  // actually searches or opens a shelf. Same shape as prices.json, so the app reads it
-  // with the same code.
-  const HOME_IDS = ['sm', 'cl', 'pc', 'fv'];
-  const lowOf = (p) => {
-    let lo = null;
-    for (const o of p.o || []) if (typeof o.p === 'number' && (lo === null || o.p < lo)) lo = o.p;
-    return lo;
-  };
-  const homePool = products.filter((p) => HOME_IDS.includes(p.c) && (p.o || []).length >= 2 && lowOf(p) !== null && lowOf(p) <= 500);
-  const homeSingles = products.filter((p) => HOME_IDS.includes(p.c) && (p.o || []).length === 1 && p.i).slice(0, 900);
-  const homeStats = { n: 0, r: 0, old: 0 };
-  for (const p of products) for (const x of p.o || []) {
-    if (x.f === 'n') homeStats.n++; else if (x.f === 'r') homeStats.r++; else homeStats.old++;
-  }
-  const home = { schema: SCHEMA, built, verified, syncedAt, count: products.length, freshness, shelves: shelfCounts, shelfList: SHELVES, stats: homeStats, partial: true, products: homePool.concat(homeSingles) };
-  fs.writeFileSync(path.join(DIST, 'home.json'), JSON.stringify(home));
   // Assets live in public/ locally and at the repo root in CI; copy whichever exists.
   for (const name of ['icon.svg', 'icon-192.png', 'icon-512.png', 'manifest.webmanifest']) {
     for (const dir of ['public', '.']) {
