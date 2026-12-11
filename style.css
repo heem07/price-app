@@ -107,7 +107,7 @@ nav button.on{color:#0d6e4f;font-weight:700}
 
 /* ---- pictures: always a tile, never a broken image ---- */
 .cmpImg, .heroImg { position: relative; display: flex; align-items: center; justify-content: center; overflow: hidden; flex: none; background: #fafbfa; border: 1px solid #f0f2f1; }
-.cmpImg { width: 56px; height: 56px; border-radius: 10px; }
+.cmpImg { width: 68px; height: 68px; border-radius: 12px; }
 .heroImg { width: 96px; height: 96px; border-radius: 12px; background: #fff; padding: 6px; }
 .cmpImg img, .heroImg img { max-width: 100%; max-height: 100%; object-fit: contain; position: relative; z-index: 1; }
 .phL { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; color: #c9d3ce; font-weight: 800; font-size: 18px; z-index: 0; }
