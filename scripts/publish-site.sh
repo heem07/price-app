@@ -98,6 +98,30 @@ find "${WORK:?}" -mindepth 1 -maxdepth 1 ! -name .git -exec rm -rf {} +
 git fetch --depth 1 origin main --quiet || { echo "::error::cannot fetch main"; exit 1; }
 git checkout -q FETCH_HEAD -- . || { echo "::error::cannot read main tree"; exit 1; }
 
+# home.json is derived from the MERGED catalogue, so it is built here and not in
+# publish.js: publish runs before the merge, and the merged catalogue is the truth the
+# app counts and shelves must agree with. Built for both a full run and a restamp.
+if [ -n "$DIST" ] && [ -f "$DIST/prices.json" ]; then
+  node -e '
+    const fs = require("fs"), path = require("path");
+    const d = JSON.parse(fs.readFileSync(process.argv[1], "utf8"));
+    const HOME = ["sm", "cl", "pc", "fv"];
+    const lowOf = (p) => { let lo = null; for (const o of p.o || []) if (typeof o.p === "number" && (lo === null || o.p < lo)) lo = o.p; return lo; };
+    const pool = d.products.filter((p) => HOME.includes(p.c) && (p.o || []).length >= 2 && lowOf(p) !== null && lowOf(p) <= 500);
+    const singles = d.products.filter((p) => HOME.includes(p.c) && (p.o || []).length === 1 && p.i).slice(0, 900);
+    const stats = { n: 0, r: 0, old: 0 };
+    for (const p of d.products) for (const x of p.o || []) { if (x.f === "n") stats.n++; else if (x.f === "r") stats.r++; else stats.old++; }
+    const shelves = {};
+    for (const p of d.products) if (p.c) shelves[p.c] = (shelves[p.c] || 0) + 1;
+    const out = { schema: d.schema, built: d.built, verified: d.verified, syncedAt: d.syncedAt,
+      count: d.count, freshness: d.freshness, shelves, shelfList: d.shelfList, stats, partial: true,
+      products: pool.concat(singles) };
+    const file = path.join(process.argv[2], "home.json");
+    fs.writeFileSync(file, JSON.stringify(out));
+    console.log("home.json: " + out.products.length + " products, " + Math.round(fs.statSync(file).size / 1024) + " KB, catalogue " + d.count);
+  ' "$DIST/prices.json" "$DIST"
+fi
+
 for f in $DATA_FILES; do [ -f "$KEEP/$f" ] && cp "$KEEP/$f" "$f"; done
 for f in $DATA_FILES; do [ -n "$DIST" ] && [ -f "$DIST/$f" ] && cp "$DIST/$f" "$f"; done
 
