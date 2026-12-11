@@ -46,11 +46,9 @@
       var name = url.replace(/^\.\//, '').split('?')[0];
 
       if (name === 'home.json') {
-        // The home payload is small, so it is the one data file worth fetching even on
-        // mobile data: it is what keeps the first screen from pulling the whole catalogue.
-        // Cellular falls back to whatever the APK bundled, and a missing bundle falls
-        // through to prices.json, which the handler below already serves.
-        if (onCellular()) return origFetch(input, init);
+        // Fetched even on mobile data: this file is small, and the whole point is that the
+        // first screen does not wait for the 34 MB one. The bundled copy is the fallback
+        // when the network fails, never the default.
         return origFetch(SITE + 'home.json?t=' + Date.now(), { cache: 'no-store' })
           .then(function (r) {
             if (!r.ok) throw new Error('http ' + r.status);
