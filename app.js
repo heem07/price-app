@@ -18,7 +18,7 @@ const LS = {
   set: (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} },
 };
 
-let DATA = null, VIEW = 'home', FILTER = null;
+let DATA = null, VIEW = 'home', FILTER = null, PARTIAL = false;
 let saved = LS.get('saved', []);      // [{t, best, store}]
 let notes = LS.get('notes', []);      // [{ts, text, product}]
 
@@ -40,8 +40,18 @@ function stampLine(d) {
   $('stamp').textContent = 'آخر تحديث للأسعار: ' + dt + ' · ' + fmt(d.count) + ' منتج';
 }
 
-async function loadData(force) {
-  const r = await fetch('prices.json', force ? {cache: 'no-store'} : {});
+async function loadData(force, full) {
+  // The home screen needs a small file: the grocery comparison pool and the counters.
+  // The whole catalogue stays on the server until a search or a shelf actually needs it,
+  // so the first screen paints without pulling 34 MB onto a weak phone.
+  let r = null;
+  if (!full) {
+    try {
+      const h = await fetch('home.json', force ? {cache: 'no-store'} : {});
+      if (h.ok) { r = h; PARTIAL = true; }
+    } catch (e) { r = null; }
+  }
+  if (!r) { r = await fetch('prices.json', force ? {cache: 'no-store'} : {}); PARTIAL = false; }
   if (!r.ok) throw new Error('http ' + r.status);
   DATA = await r.json();
   STORE_LAST = {};
@@ -217,6 +227,7 @@ const shelfLabel = (id) => (shelfList().find((x) => x.id === id) || {}).ar || id
 // Counts of price states across the whole file, so "عروض النهاردة" says how much of
 // what we show was actually checked today.
 function priceStats() {
+  if (DATA && DATA.stats) return DATA.stats;
   let n = 0, r = 0, old = 0;
   for (const p of DATA.products) for (const x of p.o) {
     if (x.f === 'n') n++; else if (x.f === 'r') r++; else old++;
@@ -560,6 +571,14 @@ function render() {
   if (VIEW === 'search') {
     const qn = norm($('q').value);
     const ul = $('results');
+    // Searching or opening a shelf needs the whole catalogue, not the home pool.
+    // The download happens once, then PARTIAL is false and this guard stops firing.
+    if (PARTIAL && (qn.length >= 2 || FILTER)) {
+      ul.innerHTML = '';
+      $('count').textContent = 'بنحمّل كل الأسعار عشان البحث…';
+      ensureFull().then(render);
+      return;
+    }
     if (qn.length < 2 && !FILTER) { ul.innerHTML = ''; $('count').textContent = ''; return; }
     const FILTER_IDS = { sm: ['sm', 'cl', 'pc'] };   // merged shelves filter as one
     const ids = FILTER ? (FILTER_IDS[FILTER] || [FILTER]) : null;
@@ -626,6 +645,12 @@ document.addEventListener('click', (e) => {
   if (t.id === 'homeSearch' || (t.parentElement && t.parentElement.id === 'homeSearch')) { FILTER = null; go('search'); setTimeout(() => $('q').focus(), 0); }
 });
 
+async function ensureFull() {
+  if (!PARTIAL) return;
+  setState('بنحمّل كل الأسعار عشان البحث. أول مرة بس.', true, false);
+  try { await loadData(false, true); } catch (e) { toast('معرفناش نحمّل كل الأسعار، جرب تاني'); }
+  setState('');
+}
 $('q').addEventListener('input', render);
 
 $('newNote').addEventListener('click', () => $('noteBox').classList.toggle('hidden'));
