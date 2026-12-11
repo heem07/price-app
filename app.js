@@ -504,6 +504,21 @@ function matchForm(pn, forms) {
 }
 // 3 the whole phrase as typed, 2 every word present as a word, 1 every word present
 // inside a longer word, 0 not a match. Ranking puts the exact ones first.
+// A shopper types the plural («شامبوهات») while the titles carry the singular («شامبو»).
+// Strip the plural ending and try once, but only after the exact query returned nothing,
+// so a query that already works never changes, and only when the stem is still a word.
+// هات as well as ات: the plural of شامبو is شامبوهات, and stripping only ات leaves
+// شامبوه, which matches nothing.
+const PLURAL_END = /(هات|ات|ون|ين)$/;
+function singularForm(qn) {
+  const parts = qn.split(' ').filter(Boolean).map((t) => {
+    const m = t.match(PLURAL_END);
+    if (!m) return t;
+    const stem = t.slice(0, -m[1].length);
+    return stem.length >= 3 ? stem : t;
+  });
+  return parts.join(' ');
+}
 function phraseHit(pn, qn) {
   return new RegExp('(?:^|[^\\p{L}\\p{N}])' + escRe(qn) + '(?![\\p{L}\\p{N}])', 'u').test(pn);
 }
@@ -606,14 +621,33 @@ function render() {
       list = all.slice(0, 30).map((x) => x.p);
       if (total) msg = total > list.length ? 'لقينا ' + total + ' منتج، بنعرض أول ' + list.length : 'لقينا ' + total + ' منتج';
       else {
-        // Nothing carries every word. Say that plainly, then show what the strongest
-        // single word finds: the answer is "we do not have it", not a dead end.
+        // Nothing carries every word. Before giving up, try the singular of a plural query.
+        const sing = singularForm(qn);
+        if (sing !== qn) {
+          const sforms = searchForms(sing);
+          const styped = sing.split(' ').filter(Boolean);
+          const hits = [];
+          for (const p of pool) {
+            const rel = relevanceOf(p._n, sforms, styped);
+            if (rel !== null) hits.push({ p, rel });
+          }
+          hits.sort((a, b) => (b.rel - a.rel) || unitCmp(a, b) || byCheap(a.p, b.p));
+          if (hits.length) {
+            total = hits.length;
+            list = hits.slice(0, 30).map((x) => x.p);
+            msg = '<div class="filterline">مفيش نتايج لكلمة «' + esc(qn) + '». دي نتايج «' + esc(sing) + '»:</div>';
+          }
+        }
+      }
+      if (!total) {
+        // Still nothing: show what the strongest single word finds, so the answer is
+        // "we do not have it", not a dead end.
         const toks = qn.split(' ').filter(Boolean).sort((a, b) => b.length - a.length);
         const near = pool.filter((p) => matchForm(p._n, searchForms(toks[0]))).sort(byCheap).slice(0, 12);
         if (near.length) {
           list = near;
           msg = '<div class="filterline">مفيش نتايج للجملة كلها. دي نتايج فيها «' + esc(toks[0]) + '»:</div>';
-        } else msg = 'مفيش نتايج للكلمة دي';
+        } else if (!total) msg = 'مفيش نتايج للكلمة دي';
       }
     } else {
       list = pool.slice().sort(byCheap).slice(0, 30);
