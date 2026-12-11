@@ -31,7 +31,7 @@ if [ -z "$REPO_URL" ]; then
   fi
   REPO_URL="https://x-access-token:${TOKEN}@github.com/${GITHUB_REPOSITORY:-heem07/price-app}.git"
 fi
-DATA_FILES="data.json prices.json version.json latest.json status.json"
+DATA_FILES="data.json prices.json home.json version.json latest.json status.json"
 
 WORK="$(mktemp -d)"
 KEEP="$(mktemp -d)"
