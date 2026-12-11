@@ -186,7 +186,12 @@ async function loadProducts(key, opts = {}) {
   // Collect every poster across articles first, then extract with bounded
   // concurrency: ~20 markets would make sequential extraction take minutes.
   const jobs = [];
-  for (const a of articles) {
+  let articlesSkipped = 0;
+  for (let ai = 0; ai < articles.length; ai++) {
+    // The scan costs network time too: stop inside the slice and report what was left
+    // unscanned, instead of running past the caller's deadline without a line.
+    if (opts.deadline && Date.now() > opts.deadline) { articlesSkipped = articles.length - ai; break; }
+    const a = articles[ai];
     let posters;
     try { posters = await articlePosters(a.url); } catch { continue; }
     for (const p of posters) jobs.push({ poster: p, article: a });
@@ -198,8 +203,7 @@ async function loadProducts(key, opts = {}) {
   const nowMs = Date.now();
   const fresh = (u) => { const h = cacheNow[u]; return !!(h && nowMs - h.ts < core.CACHE_TTL_MS && 'validUntil' in h); };
   const cachedCount = jobs.filter((j) => fresh(j.poster)).length;
-  const budgetMs = opts.budgetMs || 0;
-  const startedAt = Date.now();
+
   let extracted = 0;
   let skipped = 0;
   let failed = 0;
@@ -207,7 +211,7 @@ async function loadProducts(key, opts = {}) {
   const all = [];
   const CONCURRENCY = 4;
   for (let i = 0; i < jobs.length; i += CONCURRENCY) {
-    if (budgetMs && Date.now() - startedAt > budgetMs) {
+    if (opts.deadline && Date.now() > opts.deadline) {
       skipped = jobs.length - i;
       break;
     }
@@ -256,8 +260,8 @@ async function loadProducts(key, opts = {}) {
   }
   // remaining counts posters not attempted (budget) PLUS posters whose extraction failed:
   // a failed poster is not cached, so calling the pass complete would be a lie.
-  const stats = { jobs: jobs.length, cached: cachedCount, extracted, failed, failSamples, remaining: skipped + failed, rows: all.length };
-  if (!all.length) throw new Error('offer posters found but nothing extracted');
+  const stats = { jobs: jobs.length, cached: cachedCount, extracted, failed, failSamples, remaining: skipped + failed, articlesSkipped, rows: all.length };
+  if (!all.length && !articlesSkipped) throw new Error('offer posters found but nothing extracted');
   all.stats = stats;
   return all;
 }
@@ -267,7 +271,11 @@ async function loadProducts(key, opts = {}) {
 async function warm(opts = {}) {
   const key = core.getKey();
   if (!key) throw new Error('no Gemini API key configured (set GEMINI_API_KEY or config.json)');
-  const rows = await loadProducts(key, opts);
+  // One deadline for the whole pass, not just extraction: the article scan that builds
+  // the job list costs network time as well, and a caller with a fixed slice must be able
+  // to stop inside it and still get its summary line back.
+  const deadline = opts.budgetMs ? Date.now() + opts.budgetMs : 0;
+  const rows = await loadProducts(key, { ...opts, deadline });
   const stores = new Set(rows.map((r) => r.store));
   return { rows: rows.length, stores: stores.size, ...rows.stats };
 }
