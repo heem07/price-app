@@ -464,15 +464,21 @@ const BILINGUAL = [
   ['جهينه','juhayna'], ['دومتي','domty'], ['بيتي','beyti'], ['نستله','nestle'],
   ['ليبتون','lipton'], ['بيبسي','pepsi'], ['كوكاكولا','coca cola'], ['شيبسي','chipsy'],
   ['ليز','lays'], ['دوريتوس','doritos'], ['كادبوري','cadbury'], ['جالاكسي','galaxy'],
-  ['اولكر','ulker'], ['هاينز','heinz'], ['بريل','persil'], ['اريال','ariel'],
+  ['اولكر','ulker'], ['هاينز','heinz'], ['بريل','persil'], ['برسيل','persil'], ['اريال','ariel'],
+  ['سيريلاك','cerelac'], ['مفروم','minced'], ['لحم','meat'],
   ['كلوروكس','clorox'], ['سيلك','silk'], ['هيرو','hero'], ['فاين','fine'], ['المراعي','almarai'],
 ];
+// The table is written by hand, so an entry like تونة carries a ة that the normalizer
+// turns into ه, and a query typed the same way normalizes to تونه and then matches
+// nothing. Normalize every entry once instead of trusting each line to be written in
+// normalized form.
+const BILINGUAL_PAIRS = BILINGUAL.map(([ar, en]) => [norm(ar), en]);
 
 // Every form of the query worth trying: as typed, plus each known term swapped into
 // the other script. Capped, because a long query should not explode into dozens.
 function searchForms(qn) {
   const forms = new Set([qn]);
-  for (const [ar, en] of BILINGUAL) {
+  for (const [ar, en] of BILINGUAL_PAIRS) {
     for (const f of [...forms]) {
       if (f.includes(ar)) forms.add(f.split(ar).join(' ' + en + ' '));
       if (f.includes(en)) forms.add(f.split(en).join(' ' + ar + ' '));
