@@ -59,6 +59,10 @@ jobs:
           echo "$KEYSTORE_B64" | base64 -d > android/app/price-app.keystore
           python3 scripts/patch-gradle.py
           grep -nE 'signingConfig|versionCode|versionName' android/app/build.gradle | head
+      - name: Fetch the home payload
+        run: |
+          curl -fsS -o home.json "https://heem07.github.io/price-app/home.json" || echo "home.json unavailable; the app will fall back to the bundled prices.json"
+          ls -l home.json || true
       - name: Build v1 (update test base)
         env:
           APP_VERSION_CODE: ${{ github.run_number }}0
@@ -68,6 +72,7 @@ jobs:
         run: |
           rm -rf www && mkdir -p www
           cp index.html app.js style.css sw.js manifest.webmanifest version.json prices.json icon.svg icon-192.png icon-512.png www/
+          [ -f home.json ] && cp home.json www/ || true
           cat native-update.js >> www/app.js
           cat native-data.js >> www/app.js
           echo "window.__NATIVE_VERSION__={versionCode:${APP_VERSION_CODE},versionName:'${APP_VERSION_NAME}'};" >> www/app.js
@@ -86,6 +91,7 @@ jobs:
         run: |
           rm -rf www && mkdir -p www
           cp index.html app.js style.css sw.js manifest.webmanifest version.json prices.json icon.svg icon-192.png icon-512.png www/
+          [ -f home.json ] && cp home.json www/ || true
           cat native-update.js >> www/app.js
           cat native-data.js >> www/app.js
           echo "window.__NATIVE_VERSION__={versionCode:${APP_VERSION_CODE},versionName:'${APP_VERSION_NAME}'};" >> www/app.js
