@@ -297,19 +297,19 @@ function oneStorePick(exclude) {
 
 const money = (n) => fmt(n) + ' ج.م';
 
-function thumb(p, cls) {
+function thumb(p, cls, eager) {
   // A row always has a picture box. If the store's image is missing or fails to load,
   // the box shows the product's first letter on the same tile - a deliberate placeholder,
   // never a broken-image icon.
   const src = p && p.i ? String(p.i) : '';
   const letter = esc(String((p && p.t) || '?').trim().charAt(0));
   return '<div class="' + cls + '"><span class="phL">' + letter + '</span>' +
-    (src ? '<img loading="lazy" decoding="async" src="' + esc(src) + '" alt="" onerror="this.remove()">' : '') +
+    (src ? '<img loading="' + (eager ? 'eager' : 'lazy') + '"' + (eager ? ' fetchpriority="high"' : '') + ' decoding="async" src="' + esc(src) + '" alt="" onerror="this.remove()">' : '') +
     '</div>';
 }
 
-function cmpRow(x) {
-  return '<div class="cmp">' + thumb(x.p, 'cmpImg') +
+function cmpRow(x, eager) {
+  return '<div class="cmp">' + thumb(x.p, 'cmpImg', eager) +
     '<div class="cmpMain">' +
       '<div class="cmpTitle">' + esc(x.p.t) + '</div>' +
       '<div class="cmpLine"><span class="cmpSt">' + esc(x.best.st) + '</span>' +
@@ -332,7 +332,7 @@ function oneRow(o) {
 
 function heroCard(x) {
   return '<div class="hero">' +
-    thumb(x.p, 'heroImg') +
+    thumb(x.p, 'heroImg', true) +
     '<div class="heroBody">' +
     '<div class="heroKicker">أكبر توفير النهارده</div>' +
     '<div class="heroTitle">' + esc(x.p.t) + '</div>' +
@@ -400,7 +400,9 @@ function appendRows(n) {
   if (!ul) return;
   const next = HOME_ROWS.slice(HOME_SHOWN, HOME_SHOWN + n);
   HOME_SHOWN += next.length;
-  const html = next.map(cmpRow).join('');
+  // The first screen's pictures load at once; everything below waits until it is near.
+  // A row that shows a letter tile while its photo is still on the way reads as missing.
+  const html = next.map((x, i) => cmpRow(x, HOME_SHOWN + i < HOME_PAGE)).join('');
   ul.insertAdjacentHTML('beforeend', html);
   if (HOME_SHOWN >= HOME_ROWS.length && HOME_ONE) {
     ul.insertAdjacentHTML('beforeend', oneRow(HOME_ONE));
