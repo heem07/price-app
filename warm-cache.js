@@ -22,7 +22,7 @@ function logQuota(s) {
       console.log(`flyer cache warm: ${s.rows} offer rows across ${s.stores} stores`);
       require('./status').record('warm', { ok: true, detail: `${s.rows} offer rows across ${s.stores} stores` });
     } else {
-      console.log(`flyer warm progress: ${s.extracted} posters extracted this pass, ${s.cached} already cached, ${s.failed} failed, ${s.remaining} left — run again to continue`);
+      console.log(`flyer warm progress: ${s.extracted} posters extracted this pass, ${s.cached} already cached, ${s.failed} failed, ${s.remaining} left, ${s.articlesSkipped || 0} articles not scanned — run again to continue`);
       if (s.failSamples && s.failSamples.length) console.log('  failures: ' + s.failSamples.join(' | '));
       require('./status').record('warm', { ok: true, detail: `partial: ${s.remaining} posters left` });
     }
