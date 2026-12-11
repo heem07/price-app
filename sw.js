@@ -6,7 +6,7 @@
 // site shipped a new app.js that loads prices.json from the site itself, and cached
 // browsers kept running the old one, which pulled the bundle from a GitHub release URL
 // and died with "Failed to fetch". Bump CACHE when the shell files change shape.
-const CACHE = 'priceapp-shell-v2';
+const CACHE = 'priceapp-shell-v3';
 const SHELL = ['./', './index.html', './app.js', './style.css', './manifest.webmanifest', './icon.svg', './icon-192.png', './icon-512.png'];
 // Large data files are never stored here: the browser's own HTTP cache already keeps
 // them, and a 24 MB copy per visit would eat the storage quota.
