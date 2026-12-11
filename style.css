@@ -4,7 +4,7 @@ header{background:#0d6e4f;color:#fff;padding:12px 16px;position:sticky;top:0;z-i
 header h1{margin:0;font-size:18px;font-weight:700}
 #stamp{font-size:11px;opacity:.85;margin-top:3px}
 main{padding:12px;max-width:640px;margin:0 auto}
-input[type=search],textarea{width:100%;padding:12px;font-size:16px;border:1px solid #cfd8d4;border-radius:10px;background:#fff;font-family:inherit}
+input[type=search],textarea{width:100%;padding:12px;font-size:16px;border:1px solid #dfe8e3;border-radius:10px;background:#f6f8f7;font-family:inherit}
 textarea{min-height:70px;resize:vertical}
 #count{font-size:12px;color:#33463f;margin:8px 2px}
 ul#results{list-style:none;padding:0;margin:0}
@@ -51,7 +51,10 @@ nav button.on{color:#0d6e4f;font-weight:700}
 .wz { font-size:10px; color:#7a5c00; background:#fdf3d7; border-radius:8px; padding:1px 5px; white-space:nowrap; }
 
 /* Home screen: today's freshness counts, the shelves, and the cheapest comparisons. */
-.homeSearch { background:#fff; border:1px solid #dfe8e3; border-radius:12px; padding:11px 12px; font-size:13px; color:#5a6b64; display:flex; justify-content:space-between; margin-bottom:2px; }
+.homeSearch { background:#f4f7f5; border:1px solid #e6ece9; border-radius:12px; padding:11px 12px; font-size:13px; color:#6b7a74; display:flex; align-items:center; justify-content:space-between; gap:8px; margin-bottom:2px; }
+/* The magnifier is part of the field, not a button: same grey as the placeholder text,
+   no fill of its own, and centred against the text rather than dropped beside it. */
+.homeSearch .mag { display:inline-flex; align-items:center; color:#9aa8a2; flex:none; }
 .sec { margin-top:16px; }
 .sec h2 { font-size:14px; margin:0 0 8px; }
 .chips { display:flex; gap:7px; }
