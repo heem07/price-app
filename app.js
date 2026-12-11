@@ -177,7 +177,9 @@ function storeStatusLine() {
 function paintStoreStatus() {
   const el = $('storeStatus');
   if (!el) return;
-  const t = storeStatusLine();
+  // The "غير متاح النهارده" line is honest but it is a report of failure: it belongs
+  // where someone is checking a price, not as the first thing a shopper reads.
+  const t = VIEW === 'home' ? '' : storeStatusLine();
   el.textContent = t;
   el.classList.toggle('on', !!t);
 }
@@ -222,13 +224,16 @@ function priceStats() {
   return { n, r, old };
 }
 
-// Cheapest comparisons worth showing: two DIFFERENT stores with a price we stand
-// behind, ranked by how much the cheapest beats the other. Never a stale price as the
-// winner, never a same-store pair, never a gap so wide it is really a bad match.
-function cheapCards() {
+// Two stores, real prices, and a gap we can stand behind. The home screen leads with
+// the biggest genuine saving of the day, in pounds, and every row's badge is the
+// difference of the two numbers printed beside it - so the badge always reconciles.
+function cmpPairs() {
   const out = [];
   for (const p of DATA.products) {
-    if (p.o.length < 2) continue;
+    if (!p.o || p.o.length < 2) continue;
+    // Grocery first: the home screen is a supermarket screen. A laptop with a 4,000
+    // pound gap is real, but it is not what a shopper opens this app for.
+    if (!['sm', 'cl', 'pc', 'fv'].includes(p.c)) continue;
     const fresh = p.o.filter((x) => x.f === 'n' || x.f === 'r');
     const byStore = [], seenStore = new Set();
     for (const x of fresh) if (!seenStore.has(x.st)) { seenStore.add(x.st); byStore.push(x); }
@@ -246,22 +251,102 @@ function cheapCards() {
     if (unitOk === false) continue;
     // No size to check and real money on the line: not a home-screen headline.
     if (unitOk === null && best.p > 5000) continue;
-    if (save < 0.1 || save > 0.35) continue;
-    out.push({ p, best, hi, save, key: norm(p.t).split(' ').slice(0, 3).join(' ') });
+    // Grocery scale only: a 4,000 pound gap on a washing machine is real, but it is not
+    // a supermarket saving and it would own the hero every single day.
+    if (Math.round(best.p) > 500) continue;
+    if (save < 0.05 || save > 0.35) continue;
+    const lo = Math.round(best.p), high = Math.round(hi.p);
+    const pounds = high - lo;                       // what the shopper actually keeps
+    if (pounds < 1) continue;                       // a rounding difference is not a saving
+    out.push({ p, best, hi, save, lo, high, pounds, key: norm(p.t).split(' ').slice(0, 3).join(' ') });
   }
-  out.sort((a, b) => b.save - a.save);
+  out.sort((a, b) => b.pounds - a.pounds);
   const picked = [], keys = new Set();
   for (const x of out) {
-    if (keys.has(x.key)) continue;      // one card per product family, not its variants
+    if (keys.has(x.key)) continue;                  // one row per product family
     keys.add(x.key); picked.push(x);
-    if (picked.length === 3) break;
   }
-  return picked.map((x) =>
-    '<div class="card"><div class="pt">' + esc(x.p.t) + '</div>' +
-    (sizeTxt(x.p.s) ? '<div class="sz">' + sizeTxt(x.p.s) + '</div>' : '') +
-    '<div class="offer"><span class="st">' + esc(x.best.st) + '</span><span><span class="price">' + fmt(x.best.p) + ' ج</span>' + freshTag(x.best) + '</span></div>' +
-    '<div class="offer"><span class="st">' + esc(x.hi.st) + '</span><span><span class="price">' + fmt(x.hi.p) + ' ج</span>' + freshTag(x.hi) + '</span></div>' +
-    '<div class="save">أرخص ' + Math.round(x.save * 100) + '٪ عند ' + esc(x.best.st) + '</div></div>').join('');
+  return picked;
+}
+
+// A product we carry from exactly one store: shown plainly, with no saving badge,
+// because there is nothing to compare it to.
+function oneStorePick(exclude) {
+  for (const p of DATA.products) {
+    if (!['sm', 'cl', 'pc', 'fv'].includes(p.c)) continue;
+    const fresh = (p.o || []).filter((x) => x.f === 'n' || x.f === 'r');
+    if (fresh.length !== 1) continue;
+    const o = fresh[0];
+    if (!(o.p >= 10 && o.p <= 500)) continue;
+    if (exclude.has(norm(p.t).split(' ').slice(0, 3).join(' '))) continue;
+    return { p, o };
+  }
+  return null;
+}
+
+const money = (n) => fmt(n) + ' ج.م';
+
+function thumb(p, cls) {
+  // A row always has a picture box. If the store's image is missing or fails to load,
+  // the box shows the product's first letter on the same tile - a deliberate placeholder,
+  // never a broken-image icon.
+  const src = p && p.i ? String(p.i) : '';
+  const letter = esc(String((p && p.t) || '?').trim().charAt(0));
+  return '<div class="' + cls + '"><span class="phL">' + letter + '</span>' +
+    (src ? '<img loading="lazy" decoding="async" src="' + esc(src) + '" alt="" onerror="this.remove()">' : '') +
+    '</div>';
+}
+
+function cmpRow(x) {
+  return '<div class="cmp">' + thumb(x.p, 'cmpImg') +
+    '<div class="cmpMain">' +
+      '<div class="cmpTitle">' + esc(x.p.t) + '</div>' +
+      '<div class="cmpLine"><span class="cmpSt">' + esc(x.best.st) + '</span>' +
+        '<b>' + fmt(x.lo) + '</b><i>ج.م</i>' + freshTag(x.best) + '</div>' +
+      '<div class="cmpLine dim"><span class="cmpSt">' + esc(x.hi.st) + '</span>' +
+        '<s>' + fmt(x.high) + '</s><i>ج.م</i>' + freshTag(x.hi) + '</div>' +
+    '</div>' +
+    '<div class="cmpBadge"><em>وفر</em><strong>' + fmt(x.pounds) + '</strong><span>ج.م</span></div>' +
+  '</div>';
+}
+
+function oneRow(o) {
+  return '<div class="cmp">' + thumb(o.p, 'cmpImg') + '<div class="cmpMain">' +
+    '<div class="cmpTitle">' + esc(o.p.t) + '</div>' +
+    '<div class="cmpLine"><span class="cmpSt">' + esc(o.o.st) + '</span>' +
+      '<b>' + fmt(Math.round(o.o.p)) + '</b><i>ج.م</i>' + freshTag(o.o) + '</div>' +
+    '<div class="cmpLine"><span class="oneSt">متجر واحد بس</span></div>' +
+  '</div></div>';
+}
+
+function heroCard(x) {
+  return '<div class="hero">' +
+    thumb(x.p, 'heroImg') +
+    '<div class="heroBody">' +
+    '<div class="heroKicker">أكبر توفير النهارده</div>' +
+    '<div class="heroTitle">' + esc(x.p.t) + '</div>' +
+    '<div class="heroPrice"><b>' + fmt(x.lo) + '</b><i>ج.م</i></div>' +
+    '<div class="heroSave"><em>وفر</em><strong>' + fmt(x.pounds) + '</strong> ج.م</div>' +
+    '<div class="heroStore"><span class="tag">الأرخص</span>' + esc(x.best.st) + ' ' + freshTag(x.best) + '</div>' +
+    '<div class="heroOther">' + esc(x.hi.st) + ' <s>' + fmt(x.high) + '</s> ج.م ' + freshTag(x.hi) + '</div>' +
+    '</div></div>';
+}
+
+// The home screen shows three shelves, not six: منظفات and عناية شخصية are folded
+// into سوبر ماركت (a shopper looking for soap does not care which of the two we filed
+// it under) and فاكهة وخضار is hidden until it actually carries stock.
+const HOME_SHELVES = [
+  { id: 'sm', label: 'سوبر ماركت', ids: ['sm', 'cl', 'pc'] },
+  { id: 'el', label: 'إلكترونيات', ids: ['el'] },
+  { id: 'ph', label: 'صيدلية · شعر وطفل', ids: ['ph'] },
+];
+
+function shelfCounts() {
+  const counts = DATA.shelves || {};
+  return HOME_SHELVES.map((sh) => ({
+    id: sh.id, label: sh.label,
+    n: sh.ids.reduce((a, id) => a + (counts[id] || 0), 0),
+  })).filter((x) => x.n > 0);
 }
 
 function renderHome() {
@@ -271,14 +356,65 @@ function renderHome() {
     '<div class="chip"><b>' + fmt(s.n) + '</b><span>سعر اتأكد النهاردة</span></div>' +
     '<div class="chip"><b>' + fmt(s.r) + '</b><span>اتأكد قبل كده</span></div>' +
     '<div class="chip"><b>' + fmt(s.old) + '</b><span>محتاج مراجعة</span></div>';
-  const counts = DATA.shelves || {};
-  // A shelf with nothing in it is not shown at all: an empty shelf reads as a promise.
-  const shown = shelfList().filter((x) => (counts[x.id] || 0) > 0);
+
+  const shown = shelfCounts();
   $('shelfChips').innerHTML = shown.length
-    ? shown.map((x) => '<div class="chip" data-shelf="' + x.id + '"><i class="dot"></i><b>' + fmt(counts[x.id]) + '</b><span>' + esc(x.ar) + '</span></div>').join('')
+    ? shown.map((x) => '<div class="pill" data-shelf="' + x.id + '"><b>' + fmt(x.n) + '</b><span>' + esc(x.label) + '</span></div>').join('')
     : '<div class="empty">الأقسام لسه بتتجهز.</div>';
-  $('cheapList').innerHTML = cheapCards() || '<div class="empty">مفيش مقارنات مضمونة النهاردة.</div>';
+
+  const pairs = cmpPairs();
+  // The hero is a promise that the price is good today, so it is picked from prices we
+  // confirmed today whenever there is one. Older-but-recent is the fallback, and its age
+  // is printed rather than hidden.
+  const todays = pairs.filter((x) => x.best.f === 'n');
+  const hero = (todays.length ? todays : pairs)[0] || null;
+  const rest = pairs.filter((x) => x !== hero);
+  $('heroBox').innerHTML = hero ? heroCard(hero) : '';
+  HOME_ROWS = rest;
+  HOME_SHOWN = 0;
+  $('cheapList').innerHTML = '';
+  const one = oneStorePick(new Set(pairs.map((x) => x.key)));
+  HOME_ONE = one;
+  appendRows(HOME_PAGE);
 }
+
+// A shop does not run out of shelf after six items. Rows arrive a page at a time as the
+// shopper scrolls; the whole comparison set is already in memory, so this is rendering
+// cost only, never another download.
+let HOME_ROWS = [], HOME_SHOWN = 0, HOME_ONE = null;
+const HOME_PAGE = 14;
+
+function appendRows(n) {
+  const ul = $('cheapList');
+  if (!ul) return;
+  const next = HOME_ROWS.slice(HOME_SHOWN, HOME_SHOWN + n);
+  HOME_SHOWN += next.length;
+  const html = next.map(cmpRow).join('');
+  ul.insertAdjacentHTML('beforeend', html);
+  if (HOME_SHOWN >= HOME_ROWS.length && HOME_ONE) {
+    ul.insertAdjacentHTML('beforeend', oneRow(HOME_ONE));
+    HOME_ONE = null;
+  }
+  const more = HOME_SHOWN < HOME_ROWS.length;
+  let sentinel = document.getElementById('listMore');
+  if (more) {
+    if (!sentinel) {
+      sentinel = document.createElement('div');
+      sentinel.id = 'listMore';
+      sentinel.className = 'more';
+      sentinel.textContent = 'بحمّل المزيد…';
+      ul.appendChild(sentinel);
+    }
+  } else if (sentinel) sentinel.remove();
+  if (!ul.children.length) ul.innerHTML = '<div class="empty">مفيش مقارنات مضمونة النهاردة.</div>';
+}
+
+window.addEventListener('scroll', () => {
+  if (VIEW !== 'home') return;
+  if (HOME_SHOWN >= HOME_ROWS.length) return;
+  const nearBottom = window.innerHeight + window.scrollY >= document.body.scrollHeight - 600;
+  if (nearBottom) appendRows(HOME_PAGE);
+}, {passive: true});
 
 function go(v) {
   VIEW = v;
@@ -425,7 +561,9 @@ function render() {
     const qn = norm($('q').value);
     const ul = $('results');
     if (qn.length < 2 && !FILTER) { ul.innerHTML = ''; $('count').textContent = ''; return; }
-    const pool = FILTER ? DATA.products.filter((p) => p.c === FILTER) : DATA.products;
+    const FILTER_IDS = { sm: ['sm', 'cl', 'pc'] };   // merged shelves filter as one
+    const ids = FILTER ? (FILTER_IDS[FILTER] || [FILTER]) : null;
+    const pool = ids ? DATA.products.filter((p) => ids.includes(p.c)) : DATA.products;
     const byCheap = (a, b) => (b.o.length - a.o.length) || ((a.o[0] ? a.o[0].p : 0) - (b.o[0] ? b.o[0].p : 0));
     let list = [], total = 0, msg = '';
     if (qn.length >= 2) {
@@ -453,7 +591,7 @@ function render() {
     } else {
       list = pool.slice().sort(byCheap).slice(0, 30);
     }
-    $('count').innerHTML = (FILTER ? '<div class="filterline">' + esc(shelfLabel(FILTER)) + ' <button data-nofilter="1">شيل الفلتر</button></div>' : '') + msg;
+    $('count').innerHTML = (FILTER ? '<div class="filterline">' + esc((HOME_SHELVES.find((h) => h.id === FILTER) || {}).label || shelfLabel(FILTER)) + ' <button data-nofilter="1">شيل الفلتر</button></div>' : '') + msg;
     ul.innerHTML = list.map(productLi).join('');
   }
   if (VIEW === 'saved') {

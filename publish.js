@@ -47,9 +47,15 @@ function summarizeFreshness(products, today) {
 //   - it is more than 48h older than the freshest competitor for the same product.
 // A price with no date at all is always "check it".
 const DAY_MS = 86400000;
-const { SHELVES, shelfFor, ttlForShelf } = require('./shelves');
-// Which shelf a product sits on, from the store it is cheapest at and the store's
-// own categories. The shelf then decides how long its prices stay trustworthy.
+const TTL_DAYS = { electronics: 3, pharmacy: 7, grocery: 2 };
+const ELECTRONICS = /لابتوب|لاب توب|موبايل|تليفون|شاشه|شاشة|تلفزيون|غساله|غسالة|ثلاجه|ثلاجة|بوتاجاز|مكيف|تكييف|سماعه|سماعة|هارد|رام|بروسيسور|كاميرا|طابعه|طابعة|ميكروويف|خلاط|مروحه|مروحة|اير فراير|ريسيفر|راوتر|باور بانك|شاحن|كيبورد|ماوس/i;
+const PHARMACY = /دواء|اقراص|أقراص|كبسول|شراب|امبول|أمبول|كريم|مرهم|قطره|قطرة|فيتامين|مكمل|لبوس|بخاخ|سيروم|واقي شمس/i;
+
+function ttlDays(title) {
+  if (ELECTRONICS.test(title)) return TTL_DAYS.electronics;
+  if (PHARMACY.test(title)) return TTL_DAYS.pharmacy;
+  return TTL_DAYS.grocery;
+}
 
 // 'n' checked today, 'r' recent, 'o' stale, 'u' no date at all.
 function freshnessState(seen, newestSeen, today, ttl) {
@@ -61,13 +67,6 @@ function freshnessState(seen, newestSeen, today, ttl) {
   return age < 1 ? 'n' : 'r';
 }
 
-// A product's shelf: the store it is cheapest at decides the family, the store's own
-// category names refine it (shelves.js). No title guessing.
-function productShelf(p) {
-  const cheapest = (p.offers && p.offers[0]) || {};
-  return shelfFor(cheapest.store || '', p.cats);
-}
-
 function build() {
   let canon;
   try { canon = JSON.parse(fs.readFileSync(path.join(ROOT, 'canonical-db.json'), 'utf8')); }
@@ -75,13 +74,15 @@ function build() {
   let status = { runs: {}, sources: {} };
   try { status = JSON.parse(fs.readFileSync(path.join(ROOT, 'status.json'), 'utf8')); } catch {}
 
-  // Slim payload: per product keep title/size/shelf + best 3 offers by price.
+  // Slim payload: per product keep title/size + best 5 offers by price.
   const products = canon.products.map((p) => ({
     t: p.title,
     s: p.size || null,
-    c: productShelf(p),
+    // One picture per product: the first store offer that carries one. The crawlers have
+    // always captured it; this line is what was missing between the crawl and the app.
+    i: ((p.offers || []).map((o) => o.img).filter(Boolean)[0]) || null,
     o: (() => {
-      const ttl = ttlForShelf(productShelf(p));
+      const ttl = ttlDays(p.title);
       const seenList = (p.offers || []).map((o) => o.last).filter(Boolean).sort();
       const newestSeen = seenList.length ? seenList[seenList.length - 1] : null;
       const today = new Date().toISOString().slice(0, 10);
@@ -117,15 +118,9 @@ function build() {
   const freshness = summarizeFreshness(products, syncedAt.slice(0, 10));
 
   fs.mkdirSync(DIST, { recursive: true });
-  // How many products sit on each shelf. A shelf with nothing in it still appears,
-  // with a zero, so the app can say plainly that it has nothing to show.
-  const shelfCounts = {};
-  for (const sh of SHELVES) shelfCounts[sh.id] = 0;
-  for (const p of products) shelfCounts[p.c] = (shelfCounts[p.c] || 0) + 1;
-
-  const prices = { schema: SCHEMA, built, verified, syncedAt, count: products.length, freshness, shelves: shelfCounts, shelfList: SHELVES, products };
+  const prices = { schema: SCHEMA, built, verified, syncedAt, count: products.length, freshness, products };
   fs.writeFileSync(path.join(DIST, 'prices.json'), JSON.stringify(prices));
-  fs.writeFileSync(path.join(DIST, 'version.json'), JSON.stringify({ schema: SCHEMA, built, verified, syncedAt, count: products.length, freshness, shelves: shelfCounts, shelfList: SHELVES }));
+  fs.writeFileSync(path.join(DIST, 'version.json'), JSON.stringify({ schema: SCHEMA, built, verified, syncedAt, count: products.length, freshness }));
   // Assets live in public/ locally and at the repo root in CI; copy whichever exists.
   for (const name of ['icon.svg', 'icon-192.png', 'icon-512.png', 'manifest.webmanifest']) {
     for (const dir of ['public', '.']) {
