@@ -1,0 +1,5 @@
+# added 2026-12-09 (discovery pass): challenged or refusing public catalogue probes, never retried
+sallypharmacies.com     # Cloudflare "Just a moment" 403 on every path
+mouradpharmacy.com      # Cloudflare "Just a moment" 403 on every path
+balbaapharmacies.com    # wp-json 401 with a hand-written refusal
+agpharmacies.com        # Cloudflare 520 on wp-json

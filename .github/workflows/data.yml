@@ -1,0 +1,172 @@
+name: data
+
+on:
+  schedule:
+    - cron: '0 3 * * *'
+    # Two evening slots 30 minutes apart: GitHub's cron drops the 19:00 UTC slot often
+    # (measured, see docs/run-latency.jsonl), and a second fire is harmless because a
+    # publish is idempotent and forward-only (scripts/publish-site.sh refuses an equal or
+    # older dataVersion) and the site-publish concurrency group serialises the two runs.
+    - cron: '0 19 * * *'
+    - cron: '30 19 * * *'
+  workflow_dispatch:
+    inputs:
+      restamp:
+        description: 'Skip the crawl and republish the current prices with a fresh stamp (mechanism test)'
+        type: boolean
+        default: false
+
+concurrency:
+  group: site-publish
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+jobs:
+  build-data:
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    # One data run at a time: two crawls of the same stores at once waste requests,
+    # and the queue keeps the publish order the same as the start order.
+    concurrency:
+      group: data-publish
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - name: Restore the crawl database
+        uses: actions/cache@v4
+        with:
+          path: products-db
+          key: crawl-db-${{ github.run_id }}
+          restore-keys: |
+            crawl-db-
+      - name: Acceptance check for price freshness
+        run: node scripts/accept-freshness.js
+      - name: Crawl store catalogs
+        if: ${{ !inputs.restamp }}
+        run: |
+          # Fresh cursors every run, but the database and the completion ledger stay:
+          # the order below starts with whichever store finished longest ago.
+          node catalog.js --reset
+          for i in $(seq 1 30); do
+            echo "--- pass $i"
+            out=$(node catalog.js 2>&1)
+            echo "$out" | tail -8
+            echo "$out" | grep -q 'all complete' && break
+          done
+      - name: Crawl Raafat Siam (public Telegram, retail piece price and wholesale dozen)
+        if: ${{ !inputs.restamp }}
+        env:
+          SIAM: '1'
+          SIAM_PAGES: '20'
+        run: node scripts/crawl-siam.js
+      - name: Pilot pharmacy crawl (Gardenia hair care and baby only)
+        if: ${{ !inputs.restamp }}
+        env:
+          # Scoped to this step on purpose: catalog.js only crawls the pharmacy stores
+          # when WOO_STORES is 1, and it must keep crawling the 13-store rotation.
+          WOO_STORES: '1'
+        run: |
+          # The pilot's cursor makes it stop after one full pass, so clear it here:
+          # each data run refreshes the pilot's prices inside its own 28-request budget.
+          rm -f products-db/_pilot.json
+          node scripts/pilot-pharmacy.js
+      - name: Build canonical products and the phone bundle
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          mkdir -p dist
+          if [ "${{ inputs.restamp }}" = "true" ]; then
+            # Republish the NEWEST published data bundle, not the copy committed to the
+            # repo (that copy can be hours behind the release). Its own stamp is kept, so a
+            # republish can never make old prices look newer than they are.
+            # The stamp is never refreshed. Refreshing it was a real bug: on 2026-12-07 a
+            # restamp stamped a 54,457-product snapshot as newer than the 80,714-product
+            # bundle that was live, the freshness guard could not tell the content was old,
+            # and the app dropped back to the smaller catalog. A bundle's dataVersion must
+            # always be the time its prices were crawled, never the time it was republished.
+            echo "restamp mode: republishing the newest published bundle with its original stamp"
+            TAG_SRC="$(gh release list --repo "$GITHUB_REPOSITORY" --limit 30 --json tagName,createdAt \
+              --jq '[.[] | select(.tagName | startswith("data-"))][0].tagName')"
+            if [ -z "$TAG_SRC" ] || [ "$TAG_SRC" = "null" ]; then
+              echo "::error::no data-* release to republish"
+              exit 1
+            fi
+            echo "republishing $TAG_SRC"
+            gh release download "$TAG_SRC" --repo "$GITHUB_REPOSITORY" --dir dist --clobber \
+              --pattern prices.json --pattern version.json
+            # Keep the source tag so the manifest points at the release that actually holds
+            # these bytes, and so no duplicate release is created for an unchanged bundle.
+            echo "TAG=$TAG_SRC" >> "$GITHUB_ENV"
+          else
+            node canonical.js
+            node publish.js
+          fi
+          # The run's own failures travel with the bundle, so the app can say "temporarily
+          # unavailable" for a shelf that answered HTTP 500 instead of silently dropping it.
+          if [ -f status.json ]; then
+            node -e '
+              const fs = require("fs");
+              const s = JSON.parse(fs.readFileSync("status.json", "utf8"));
+              const at = new Date().toISOString();
+              const failures = {};
+              const touched = [];
+              for (const [store, info] of Object.entries(s.sources || {})) {
+                if (info && info.at && Date.now() - Date.parse(info.at) < 60 * 60 * 1000) touched.push(store);
+              }
+              for (const info of Object.values(s.runs || {})) {
+                for (const e of (info.errors || [])) {
+                  const m = String(e).match(/^([a-z0-9_-]+)[\/ ]([a-z0-9_-]+):\s*(.*)$/i);
+                  if (!m) continue;
+                  if (!/\b(500|502|503|504|timeout|ETIMEDOUT|ECONNRESET|EAI_AGAIN)\b/i.test(m[3])) continue;
+                  const store = m[1] === "ghazawy" ? "elghazawy" : m[1];
+                  failures[store + "|" + m[2]] = at;
+                }
+              }
+              s.failures = failures;
+              s.touched = touched;
+              fs.writeFileSync("dist/status.json", JSON.stringify(s, null, 1));
+              console.log("status.json: " + Object.keys(failures).length + " failing shelves, " + touched.length + " stores crawled this run");
+            '
+          fi
+          ls -l dist/prices.json dist/version.json
+          cat dist/version.json
+      - name: Merge with the catalog the app already has
+        if: ${{ !inputs.restamp }}
+        run: node scripts/merge-data.js
+      - name: Publish the data files as a release asset
+        if: ${{ !inputs.restamp }}
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="data-$(date -u +%Y%m%d-%H%M)"
+          gh release create "$TAG" dist/prices.json dist/version.json --title "data $TAG" --notes "automated data run from workflow ${{ github.run_number }}"
+          echo "TAG=$TAG" >> "$GITHUB_ENV"
+      - name: Publish the data manifest
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          node -e "
+            const fs = require('fs');
+            const v = require('./dist/version.json');
+            const out = {
+              dataVersion: v.built,
+              count: v.count,
+              pricesUrl: 'https://github.com/heem07/price-app/releases/download/' + process.env.TAG + '/prices.json',
+              built: new Date().toISOString()
+            };
+            fs.writeFileSync('dist/data.json', JSON.stringify(out));
+            console.log(JSON.stringify(out));
+          "
+          git config user.name "price-app bot"
+          git config user.email "actions@users.noreply.github.com"
+          # The pointer may only move forward: scripts/publish-site.sh compares this run's
+          # dataVersion with the one already live and refuses an older or equal candidate,
+          # so a slow run finishing last cannot roll the app back. It publishes the app files
+          # plus this run's data files as a single commit on the gh-pages branch that Pages
+          # serves, which keeps 23 MB price blobs out of main's history.
+          bash scripts/publish-site.sh "$TAG" dist

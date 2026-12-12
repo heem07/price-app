@@ -1,0 +1,85 @@
+{
+ "runs": {
+  "catalog": {
+   "at": "2026-12-12T04:41:13.761Z",
+   "ok": true,
+   "errors": [],
+   "detail": "all complete"
+  },
+  "canonical": {
+   "at": "2026-12-12T04:41:57.782Z",
+   "ok": true,
+   "detail": "rebuilt"
+  }
+ },
+ "sources": {
+  "dream2000": {
+   "count": 3595,
+   "at": "2026-12-12T04:41:13.485Z"
+  },
+  "darelcomputer": {
+   "count": 584,
+   "at": "2026-12-12T04:41:13.487Z"
+  },
+  "prifix": {
+   "count": 50,
+   "at": "2026-12-12T04:41:13.487Z"
+  },
+  "zoka": {
+   "count": 411,
+   "at": "2026-12-12T04:41:13.489Z"
+  },
+  "smartkoshk": {
+   "count": 565,
+   "at": "2026-12-12T04:41:13.521Z"
+  },
+  "kimostore": {
+   "count": 5349,
+   "at": "2026-12-12T04:41:13.504Z"
+  },
+  "tradeline": {
+   "count": 1221,
+   "at": "2026-12-12T04:41:13.508Z"
+  },
+  "elghazawy": {
+   "count": 6794,
+   "at": "2026-12-12T04:41:13.550Z"
+  },
+  "compumarts": {
+   "count": 3430,
+   "at": "2026-12-12T04:41:13.519Z"
+  },
+  "awadserag": {
+   "count": 1418,
+   "at": "2026-12-12T04:41:13.556Z"
+  },
+  "spinneys": {
+   "count": 25640,
+   "at": "2026-12-12T04:41:13.640Z"
+  },
+  "hyperone": {
+   "count": 8999,
+   "at": "2026-12-12T04:41:13.669Z"
+  },
+  "seoudi": {
+   "count": 23650,
+   "at": "2026-12-12T04:41:13.761Z"
+  }
+ },
+ "failures": {},
+ "touched": [
+  "dream2000",
+  "darelcomputer",
+  "prifix",
+  "zoka",
+  "smartkoshk",
+  "kimostore",
+  "tradeline",
+  "elghazawy",
+  "compumarts",
+  "awadserag",
+  "spinneys",
+  "hyperone",
+  "seoudi"
+ ]
+}
