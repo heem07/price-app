@@ -104,15 +104,20 @@ function parseResults(html) {
     if (!asin || seen.has(asin)) continue;
     seen.add(asin);
 
+    // Layouts vary: some ship the title in an h2 span, others only as the image alt.
     const tm = block.match(/<h2[^>]*>[\s\S]*?<span[^>]*>([\s\S]*?)<\/span>/);
-    const title = tm ? decodeEntities(tm[1]).trim() : null;
+    let title = tm ? decodeEntities(tm[1]).trim() : null;
+    if (!title) {
+      const am = block.match(/<img[^>]*?alt="([^"]{3,300})"/);
+      if (am) title = decodeEntities(am[1]).trim();
+    }
     if (!title || title.length < 3) continue;
 
     const pm = block.match(/class="a-offscreen">([^<]+)</);
     const price = pm ? parsePrice(pm[1]) : null;
     if (price == null) continue;
 
-    const im = block.match(/<img[^>]+class="s-image"[^>]+src="([^"]+)"/);
+    const im = block.match(/<img[^>]+class="s-image"[^>]+src="([^"]+)"/) || block.match(/<img[^>]*?src="(https:\/\/m\.media-amazon\.com[^"]+)"/);
     const link = 'https://www.amazon.eg/dp/' + asin;
 
     results.push({ store: 'Amazon.eg', title, price, currency: 'EGP', url: link, image: im ? im[1] : null, category: classify(title) });
