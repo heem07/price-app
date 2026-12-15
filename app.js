@@ -89,6 +89,13 @@ async function checkUpdate() {
 }
 
 const TODAY = new Date().toISOString().slice(0, 10);
+const MONTHS_AR = ['يناير','فبراير','مارس','أبريل','مايو','يونيو','يوليو','أغسطس','سبتمبر','أكتوبر','نوفمبر','ديسمبر'];
+// The exact day a price was last checked, for a price that is too old to trust.
+function dateAr(iso) {
+  const d = new Date(String(iso || '') + 'T00:00:00Z');
+  if (isNaN(d.getTime())) return 'مش معروف';
+  return d.getUTCDate() + ' ' + MONTHS_AR[d.getUTCMonth()];
+}
 const ago = (d) => (d <= 0 ? 'النهاردة' : d === 1 ? 'امبارح' : d === 2 ? 'من يومين' : 'قبل ' + d + ' يوم');
 
 // A price is only shown as trusted when it was checked recently. The state comes
@@ -99,7 +106,10 @@ function freshTag(o) {
   if (!HAS_DATES) return '<span class="ft ft-o">راجعه</span>';
   if (!o.seen || o.f === 'u') return '<span class="ft ft-x">غير متاح · تاريخ السعر مش معروف</span>';
   const days = Math.max(0, Math.round((Date.parse(TODAY) - Date.parse(o.seen)) / 86400000));
-  if (o.f === 'o') return '<span class="ft ft-x">غير متاح · آخر سعر ' + ago(days) + '</span>';
+  // A stale price is still shown, but it must say when it was last updated. "Not
+  // available" hides a number the shopper may still want; a date tells them how much
+  // to trust it. Both the day and the month are printed, never a vague "days ago".
+  if (o.f === 'o') return '<span class="ft ft-x">آخر تحديث ' + dateAr(o.seen) + ' · السعر مش محدَّث</span>';
   if (o.f === 'n' || days === 0) return '<span class="ft ft-n">اتأكد النهاردة</span>';
   return '<span class="ft ft-r">آخر فحص ' + ago(days) + '</span>';
 }
