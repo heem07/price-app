@@ -616,13 +616,37 @@ function unitCmp(a, b) {
 // the same size. The catalog can hold the same product under three titles from one store
 // (a duplicate feed row), and thirty cards of "Persil 3.25kg at 270 from seoudi" reads as
 // a broken search. One card stands for the group and says how many rows it covers.
+// One size, written three ways: "3.25 kg", "3.25 كجم" and "3250 g" are the same amount.
+// Without this, two rows of the same product look different and both stay on screen.
+function sizeSig(p) {
+  let qty = null, base = null;
+  if (p && p.s && p.s.qty > 0) { qty = p.s.qty; base = p.s.base; }
+  else {
+    const t = norm(p && p.t);
+    // No \\b here: JavaScript word boundaries are ASCII, so an Arabic unit after a digit
+    // never matches one. A negative lookahead does the job for both scripts.
+    const m = t.match(/(\d+(?:\.\d+)?)\s*(كجم|كيلو|كغ|جرام|جم|غم|لترات|لتر|مل|liter|litre|kg|ml|g|l)(?![a-z\u0621-\u064A])/);
+    if (m) {
+      const n = parseFloat(m[1]);
+      const u = m[2];
+      if (/^(كجم|كيلو|كغ|kg)$/.test(u)) { qty = n * 1000; base = 'g'; }
+      else if (/^(جم|جرام|غم|g)$/.test(u)) { qty = n; base = 'g'; }
+      else if (/^(لتر|لترات|l|liter|litre)$/.test(u)) { qty = n * 1000; base = 'ml'; }
+      else if (/^(مل|ml)$/.test(u)) { qty = n; base = 'ml'; }
+    }
+  }
+  if (qty == null) return '';
+  // 3.249999 must not become a different size from 3.25
+  return Math.round(qty) + (base || '');
+}
+
 function collapseDuplicates(rows) {
   const out = [];
   const seen = new Map();
   for (const x of rows) {
     const o = (x.p.o || [])[0];
-    const sz = x.p.s && x.p.s.qty ? x.p.s.qty + x.p.s.base : '';
-    const key = o ? o.st + '|' + Math.round(o.p) + '|' + sz : 'p|' + x.p.t;
+    const sz = sizeSig(x.p);
+    const key = o ? o.st + '|' + Math.round(o.p) + '|' + sz : 'p|' + norm(x.p.t);
     const hit = seen.get(key);
     if (hit) { hit.also = (hit.also || 0) + 1; continue; }
     const row = { p: x.p, also: 0 };
