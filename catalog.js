@@ -84,7 +84,7 @@ async function getText(url) {
 const MAGENTO_QUERY = `query C($p: Int!, $s: Int!) {
   products(search: "", pageSize: $s, currentPage: $p) {
     total_count
-    items { name sku url_key image { url } price_range { minimum_price { final_price { value } regular_price { value } } } }
+    items { name sku url_key stock_status image { url } price_range { minimum_price { final_price { value } regular_price { value } } } }
   }
 }`;
 const SIZE = 100;
@@ -116,6 +116,7 @@ async function crawlMagento(endpoint, site, cursor, budget, errors) {
       if (!it.sku || !fp || !(fp.value > 0)) continue;
       found.push({
         id: it.sku, title: it.name, price: fp.value,
+        stock: it.stock_status === 'OUT_OF_STOCK' ? 'out' : null,
         oldPrice: reg && reg.value > fp.value ? reg.value : null,
         url: it.url_key ? site + it.url_key : null,
         image: it.image ? it.image.url : null,
@@ -279,11 +280,14 @@ async function crawlGhazawy(cursor, budget, errors) {
   const errors = [];
   const state = loadState();
   const complete = loadComplete();
-  let budget = REQUEST_BUDGET;
+  // A single-store invocation is a dedicated pass: it gets STORE_GRANT requests
+  // instead of the shared ceiling, so the big Magento stores (seoudi, hyperone)
+  // can actually finish instead of starving at the end of every shared run.
+  let budget = only && only !== '--reset' ? (parseInt(process.env.STORE_GRANT || '', 10) || REQUEST_BUDGET) : REQUEST_BUDGET;
   const jobs = [
     ['spinneys', (c, b) => crawlMagento('https://mcprod.spinneys-egypt.com/graphql', 'https://spinneys-egypt.com/en/', c, b, errors)],
     ['seoudi', (c, b) => crawlMagento('https://mcprod.seoudisupermarket.com/graphql', 'https://seoudisupermarket.com/en/', c, b, errors)],
-    ['hyperone', (c, b) => crawlMagento('https://mcprod.hyperone.com.eg/graphql', 'https://hyperone.com.eg/', c, b, errors)],
+    ['hyperone', (c, b) => crawlMagento('https://mcprod.hyperone.com.eg/graphql', 'https://www.hyperone.com.eg/en/product/', c, b, errors)],
     ['awadserag', (c, b) => crawlAwad(c, b, errors)],
     ['dream2000', (c, b) => crawlShopify('https://dream2000.com', c, b, errors)],
     ['darelcomputer', (c, b) => crawlShopify('https://dar-elcomputer.com', c, b, errors)],
@@ -331,7 +335,7 @@ async function crawlGhazawy(cursor, budget, errors) {
     const cursor = state[key] || { nextPage: 1, done: false };
     if (cursor.done) { console.log(`${key}: already complete (run with --reset to recrawl)`); continue; }
     if (budget <= 0) { console.log(`${key}: budget spent, resume next run`); break; }
-    const cap = STORE_CAP[key];
+    const cap = only ? budget : STORE_CAP[key];
     const grant = cap ? Math.min(budget, cap) : budget;
     const { found, used } = await fn(cursor, grant);
     budget -= used;
