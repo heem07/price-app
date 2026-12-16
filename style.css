@@ -121,6 +121,9 @@ nav button.on{color:#0d6e4f;font-weight:700}
 /* Search results carry a picture and a price line, like the home rows do. */
 .resRow { display: flex; gap: 10px; align-items: flex-start; }
 .resMain { flex: 1; min-width: 0; }
-.resImg { width: 56px; height: 56px; border-radius: 10px; }
+.resImg { width: 56px; height: 56px; border-radius: 10px; position: relative; overflow: hidden; flex: 0 0 56px; }
+/* The store image has to stay inside its 56px tile. Without this it renders at its
+   natural size and covers the product name and the price. */
+.resImg img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; z-index: 1; }
 /* Seoudi's number is the website's default store price, not a branch price. */
 .branch { font-size: 10px; color: #8b9a94; margin-inline-start: 4px; }
