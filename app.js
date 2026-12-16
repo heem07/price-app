@@ -744,7 +744,25 @@ const qs = new URLSearchParams(location.search);
 const initialQ = qs.get('q');
 if (initialQ) $('q').value = initialQ;
 const initialV = qs.get('v');
-if (initialV && ['home', 'search', 'saved', 'notes'].includes(initialV)) go(initialV);
+// Come back to where the shopper left off: the same screen, the same query, the same
+// scroll position. A price app is used in bursts at the shelf, and losing the search
+// means retyping it every time.
+function saveResume() {
+  try { LS.set('resume', { v: VIEW, q: $('q').value, y: window.scrollY }); } catch {}
+}
+window.addEventListener('pagehide', saveResume);
+window.addEventListener('beforeunload', saveResume);
+
+(function resume() {
+  const r = LS.get('resume', null);
+  const startV = (initialV && ['home', 'search', 'saved', 'notes'].includes(initialV)) ? initialV : (r && r.v);
+  if (startV && ['home', 'search', 'saved', 'notes'].includes(startV)) go(startV);
+  if (r && r.q && startV === 'search') {
+    $('q').value = r.q;
+    render();
+  }
+  if (r && r.y > 0) setTimeout(() => window.scrollTo(0, r.y), 60);
+})();
 
 function setState(text, busy, retry) {
   const el = $('state');
