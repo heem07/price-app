@@ -144,7 +144,11 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           TAG="data-$(date -u +%Y%m%d-%H%M)"
-          gh release create "$TAG" dist/prices.json dist/version.json dist/idx/*.json dist/dat/*.json --title "data $TAG" --notes "automated data run from workflow ${{ github.run_number }}"
+          FILES="dist/prices.json dist/version.json"
+          # A restamp run skips publish.js, so the index shards may not exist. Only pass
+          # the files that are actually there, instead of failing the whole release.
+          if [ -d dist/idx ]; then FILES="$FILES dist/idx/*.json dist/dat/*.json"; fi
+          gh release create "$TAG" $FILES --title "data $TAG" --notes "automated data run from workflow ${{ github.run_number }}"
           echo "TAG=$TAG" >> "$GITHUB_ENV"
       - name: Publish the data manifest
         env:
