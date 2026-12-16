@@ -20,13 +20,12 @@ function upsert(dir, storeFile, found, day) {
     const cur = db.products[p.id];
     if (cur) {
       cur.t = p.title; cur.price = p.price; cur.old = p.oldPrice; cur.url = p.url; cur.img = p.image || cur.img || null;
+      if ('stock' in p) cur.stock = p.stock || null;
       cur.last = d;
-      // A store's category can be learned later; an empty answer never erases it.
-      if (p.cats && p.cats.length) cur.cats = p.cats;
       cur.ph = cur.ph || {};
       cur.ph[d] = p.price;
     } else {
-      db.products[p.id] = { t: p.title, price: p.price, old: p.oldPrice, url: p.url, img: p.image || null, cats: (p.cats && p.cats.length) ? p.cats : null, first: d, last: d, ph: { [d]: p.price } };
+      db.products[p.id] = { t: p.title, price: p.price, old: p.oldPrice, url: p.url, img: p.image || null, stock: p.stock || null, first: d, last: d, ph: { [d]: p.price } };
       fresh++;
     }
   }
