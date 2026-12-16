@@ -439,6 +439,56 @@ function renderFlyers() {
     '<ul class="fList">' + rows.map(flyerCard).join('') + '</ul>';
 }
 
+// ---- official ceilings and one shop's Telegram prices ---------------------
+// Two sources that are not store catalogue prices and must never be read as one:
+//   vegmax  — the Dakahlia supply directorate's daily ceiling, published through the
+//             press. It is a GUIDANCE MAXIMUM, and it does not appear every day.
+//   farmbox — Farmbox Mansoura's own Telegram posts, each row dated by its post.
+// Both carry their own date on screen, so an old list can never pass for today's.
+let TEXTSRC = null;
+
+async function loadTextSources() {
+  try {
+    const r = await fetch('text-sources.json', {cache: 'no-store'});
+    if (!r.ok) return;
+    TEXTSRC = await r.json();
+    renderTextSources();
+  } catch (e) { /* isolated: a missing file changes nothing else */ }
+}
+
+function srcDate(d) { return d ? d.slice(8, 10) + '/' + d.slice(5, 7) : 'تاريخ مش معروف'; }
+
+function renderTextSources() {
+  if (!TEXTSRC || !TEXTSRC.sources) return;
+  let box = $('textSources');
+  if (!box) {
+    box = document.createElement('div');
+    box.id = 'textSources';
+    const home = $('v-home');
+    if (!home) return;
+    home.appendChild(box);
+  }
+  const parts = [];
+  const v = TEXTSRC.sources.vegmax;
+  if (v && v.items && v.items.length) {
+    const rows = v.items.slice(0, 14).map((x) =>
+      '<li class="tRow"><span class="tName">' + esc(x.name) + '</span><span class="tVal">' +
+      (x.min === x.max ? fmt(x.min) : fmt(x.min) + '–' + fmt(x.max)) + ' ج/' + esc(x.unit || 'كجم') + '</span></li>').join('');
+    parts.push('<div class="tBlock"><div class="tHead">أسعار الخضروات الرسمية — الدقهلية</div>' +
+      '<div class="tNote">حد أقصى استرشادي من مديرية التموين، مش سعر متجر. المنشور بتاريخ ' + srcDate(v.date) + '.</div>' +
+      '<ul class="tList">' + rows + '</ul></div>');
+  }
+  const f = TEXTSRC.sources.farmbox;
+  if (f && f.items && f.items.length) {
+    const rows = f.items.slice(-12).reverse().map((x) =>
+      '<li class="tRow"><span class="tName">' + esc(x.name) + '</span><span class="tVal">' + fmt(x.price) + ' ج</span></li>').join('');
+    parts.push('<div class="tBlock"><div class="tHead">فارم بوكس المنصورة (تليجرام)</div>' +
+      '<div class="tNote">سعر منشور على قناة المتجر بتاريخ ' + srcDate(f.latest) + ' — مش سعر فرع متأكد.</div>' +
+      '<ul class="tList">' + rows + '</ul></div>');
+  }
+  box.innerHTML = parts.join('');
+}
+
 function renderHome() {
   if (!DATA) return;
   const s = priceStats();
@@ -467,6 +517,7 @@ function renderHome() {
   HOME_ONE = one;
   appendRows(HOME_PAGE);
   renderFlyers();
+  renderTextSources();
 }
 
 // A shop does not run out of shelf after six items. Rows arrive a page at a time as the
@@ -991,6 +1042,7 @@ async function boot() {
   try {
     await loadData(false);
     loadFlyers();
+    loadTextSources();
     await loadStatus();
     paintStoreStatus();
     $('q').disabled = false;
