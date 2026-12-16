@@ -385,6 +385,51 @@ function shelfCounts() {
   })).filter((x) => x.n > 0);
 }
 
+// ---- chain flyer deals ---------------------------------------------------
+// Snapflyer publishes chain flyers as public pages. Each offer here is a CHAIN flyer
+// price with its own validity window — never a branch price. The four chains whose
+// Mansoura branch is confirmed carry a small tag; the rest are shown without it.
+const FLYER_MANSOURA = new Set(['زهران ماركت', 'مترو ماركت', 'أولاد رجب', 'كارفور']);
+let FLYERS = null;
+
+async function loadFlyers() {
+  try {
+    const r = await fetch('flyer-deals-min.json', {cache: 'no-store'});
+    if (!r.ok) return;
+    FLYERS = await r.json();
+    renderFlyers();
+  } catch (e) { /* a missing flyer file must never break the app */ }
+}
+
+function flyerCard(o) {
+  const store = esc(o.st || '');
+  const mansoura = FLYER_MANSOURA.has(o.st) ? ' <span class="fTag">فرع المنصورة</span>' : '';
+  const old = o.o && o.o > o.p ? '<s>' + fmt(o.o) + '</s> ' : '';
+  const valid = o.vu ? 'صالح حتى ' + esc(o.vu.slice(8, 10) + '/' + o.vu.slice(5, 7)) : 'تاريخ الصلاحية مش معروف';
+  return '<li class="fCard"><div class="fTop"><span class="fName">' + esc(o.t) + '</span>' +
+    (o.u ? '<span class="fUnit">' + esc(o.u) + '</span>' : '') + '</div>' +
+    '<div class="fPrice">' + old + '<b>' + fmt(o.p) + ' ج</b></div>' +
+    '<div class="fMeta"><span class="fStore">' + store + '</span>' + mansoura + '</div>' +
+    '<div class="fValid">سعر فلاير السلسلة · ' + valid + '</div></li>';
+}
+
+function renderFlyers() {
+  if (!FLYERS || !FLYERS.offers || !FLYERS.offers.length) return;
+  // The block creates its own container, so the page markup does not have to change.
+  let box = $('flyerBlock');
+  if (!box) {
+    box = document.createElement('div');
+    box.id = 'flyerBlock';
+    const home = $('v-home');
+    if (!home) return;
+    home.appendChild(box);
+  }
+  const rows = FLYERS.offers.slice(0, 12);
+  box.innerHTML = '<div class="fHead">عروض الفلاير</div>' +
+    '<div class="fNote">أسعار فلاير السلسلة، مش سعر فرع. اتأكد من الصلاحية قبل ما تعتمد عليها.</div>' +
+    '<ul class="fList">' + rows.map(flyerCard).join('') + '</ul>';
+}
+
 function renderHome() {
   if (!DATA) return;
   const s = priceStats();
@@ -412,6 +457,7 @@ function renderHome() {
   const one = oneStorePick(new Set(pairs.map((x) => x.key)));
   HOME_ONE = one;
   appendRows(HOME_PAGE);
+  renderFlyers();
 }
 
 // A shop does not run out of shelf after six items. Rows arrive a page at a time as the
@@ -935,6 +981,7 @@ async function boot() {
   setState(DATA ? '' : 'بنحمّل الأسعار. أول مرة بس، وبعدها بتتخزن على الموبايل.', true, false);
   try {
     await loadData(false);
+    loadFlyers();
     await loadStatus();
     paintStoreStatus();
     $('q').disabled = false;
