@@ -473,7 +473,8 @@ function renderTextSources() {
   if (v && v.items && v.items.length) {
     const rows = v.items.slice(0, 14).map((x) =>
       '<li class="tRow"><span class="tName">' + esc(x.name) + '</span><span class="tVal">' +
-      (x.min === x.max ? fmt(x.min) : fmt(x.min) + '–' + fmt(x.max)) + ' ج/' + esc(x.unit || 'كجم') + '</span></li>').join('');
+      // In RTL a "22–28" range renders as 28–22. Spelled out, the order can never flip.
+      (x.min === x.max ? fmt(x.min) : 'من ' + fmt(x.min) + ' إلى ' + fmt(x.max)) + ' ج/' + esc(x.unit || 'كجم') + '</span></li>').join('');
     parts.push('<div class="tBlock"><div class="tHead">أسعار الخضروات الرسمية — الدقهلية</div>' +
       '<div class="tNote">حد أقصى استرشادي من مديرية التموين، مش سعر متجر. المنشور بتاريخ ' + srcDate(v.date) + '.</div>' +
       '<ul class="tList">' + rows + '</ul></div>');
