@@ -163,10 +163,21 @@ function build() {
     shards.get(k).push([n, i, sizeKey(p)]);
   });
   let idxBytes = 0;
+  // The offers for the same shard live in dat/. A search reads one index shard to find
+  // the matches, then one data shard for the products it will actually show — never the
+  // whole catalogue.
+  const datDir = path.join(DIST, 'dat');
+  fs.rmSync(datDir, { recursive: true, force: true });
+  fs.mkdirSync(datDir, { recursive: true });
+  let datBytes = 0;
   for (const [k, arr] of shards) {
     const body = JSON.stringify(arr);
     idxBytes += Buffer.byteLength(body);
     fs.writeFileSync(path.join(idxDir, encodeURIComponent(k) + '.json'), body);
+    const rows = arr.map(([, id]) => products[id]);
+    const dbody = JSON.stringify(rows);
+    datBytes += Buffer.byteLength(dbody);
+    fs.writeFileSync(path.join(datDir, encodeURIComponent(k) + '.json'), dbody);
   }
   // Assets live in public/ locally and at the repo root in CI; copy whichever exists.
   for (const name of ['icon.svg', 'icon-192.png', 'icon-512.png', 'manifest.webmanifest']) {
@@ -195,7 +206,7 @@ function build() {
   fs.writeFileSync(path.join(DIST, 'sw.js'), SW);
 
   const kb = Math.round(fs.statSync(path.join(DIST, 'prices.json')).size / 1024);
-  console.log(`publish: dist/ built — ${products.length} products, prices.json ${kb} KB, idx ${Math.round(idxBytes / 1024)} KB in ${shards.size} shards, built ${built}`);
+  console.log(`publish: dist/ built — ${products.length} products, prices.json ${kb} KB, idx ${Math.round(idxBytes / 1024)} KB + dat ${Math.round(datBytes / 1024)} KB in ${shards.size} shards, built ${built}`);
 }
 
 const SW = `// App shell cache + data freshness. Code changes ship as a new cache name;
