@@ -152,33 +152,39 @@ function build() {
     const base = p.s.base === 'g' ? 'g' : (p.s.base === 'ml' ? 'ml' : String(p.s.base || ''));
     return String(Math.round(p.s.qty * 1000) / 1000) + base;
   };
-  const idxDir = path.join(DIST, 'idx');
-  fs.rmSync(idxDir, { recursive: true, force: true });
-  fs.mkdirSync(idxDir, { recursive: true });
   const shards = new Map();
   products.forEach((p, i) => {
-    const n = NORMIDX(p.t);
-    const k = shardOf(n);
+    const nm = NORMIDX(p.t);
+    const k = shardOf(nm);
     if (!shards.has(k)) shards.set(k, []);
-    shards.get(k).push([n, i, sizeKey(p)]);
+    shards.get(k).push([nm, i, sizeKey(p)]);
   });
-  let idxBytes = 0;
-  // The offers for the same shard live in dat/. A search reads one index shard to find
-  // the matches, then one data shard for the products it will actually show — never the
-  // whole catalogue.
+  const idxDir = path.join(DIST, 'idx');
   const datDir = path.join(DIST, 'dat');
+  fs.rmSync(idxDir, { recursive: true, force: true });
   fs.rmSync(datDir, { recursive: true, force: true });
+  fs.mkdirSync(idxDir, { recursive: true });
   fs.mkdirSync(datDir, { recursive: true });
-  let datBytes = 0;
+  // File names are ASCII on purpose: these are published as GitHub release assets,
+  // where an Arabic file name has to be percent-encoded and is easy to break.
+  // manifest.json maps a shard letter to its two file names.
+  const manifest = {};
+  let idxBytes = 0, datBytes = 0, n = 0;
   for (const [k, arr] of shards) {
-    const body = JSON.stringify(arr);
-    idxBytes += Buffer.byteLength(body);
-    fs.writeFileSync(path.join(idxDir, encodeURIComponent(k) + '.json'), body);
+    // Release assets are flat, so the two kinds never share a name: i05 is the index
+    // shard, d05 is the same shard's product details.
+    const num = String(++n).padStart(2, '0');
+    manifest[k] = num;
+    const ibody = JSON.stringify(arr);
     const rows = arr.map(([, id]) => products[id]);
     const dbody = JSON.stringify(rows);
+    fs.writeFileSync(path.join(idxDir, 'i' + num + '.json'), ibody);
+    fs.writeFileSync(path.join(datDir, 'd' + num + '.json'), dbody);
+    idxBytes += Buffer.byteLength(ibody);
     datBytes += Buffer.byteLength(dbody);
-    fs.writeFileSync(path.join(datDir, encodeURIComponent(k) + '.json'), dbody);
   }
+  fs.writeFileSync(path.join(idxDir, 'manifest.json'), JSON.stringify(manifest));
+
   // Assets live in public/ locally and at the repo root in CI; copy whichever exists.
   for (const name of ['icon.svg', 'icon-192.png', 'icon-512.png', 'manifest.webmanifest']) {
     for (const dir of ['public', '.']) {
