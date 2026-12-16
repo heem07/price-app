@@ -409,7 +409,11 @@ function flyerCard(o) {
   // The tile is always there: the flyer's own snippet when it has one, and the product's
   // first letter when it does not — the same rule the search rows follow, so a card never
   // shows an empty gap where a picture should be.
-  const img = o.img ? '<img loading="lazy" decoding="async" src="' + esc(o.img) + '" alt="" onerror="this.remove()">' : '';
+  // No flyer picture on the card: the snippet is cropped from the flyer page and can
+  // print a different number than the one we store (a pack price beside a per-piece
+  // price, for example). A picture that contradicts the price is worse than no picture,
+  // so the tile shows the product's first letter instead.
+  const img = '';
   const tile = '<div class="fImg"><span class="fPh">' + esc(String(o.t || '?').trim().charAt(0)) + '</span>' + img + '</div>';
   return '<li class="fCard">' + tile + '<div class="fBody"><div class="fTop"><span class="fName">' + esc(o.t) + '</span>' +
     (o.u ? '<span class="fUnit">' + esc(o.u) + '</span>' : '') + '</div>' +
