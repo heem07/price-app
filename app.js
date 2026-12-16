@@ -690,6 +690,12 @@ function render() {
     const ul = $('results');
     // Searching or opening a shelf needs the whole catalogue, not the home pool.
     // The download happens once, then PARTIAL is false and this guard stops firing.
+    if (qn.length >= 2 && !FILTER && !POOL && PARTIAL) {
+      ul.innerHTML = '';
+      $('count').textContent = 'بندور…';
+      loadSearchPool(qn).then(render).catch(() => { ensureFull().then(() => { POOL = DATA.products; render(); }); });
+      return;
+    }
     if (PARTIAL && (qn.length >= 2 || FILTER)) {
       ul.innerHTML = '';
       $('count').textContent = 'بنحمّل كل الأسعار عشان البحث…';
@@ -699,7 +705,7 @@ function render() {
     if (qn.length < 2 && !FILTER) { ul.innerHTML = ''; $('count').textContent = ''; return; }
     const FILTER_IDS = { sm: ['sm', 'cl', 'pc'] };   // merged shelves filter as one
     const ids = FILTER ? (FILTER_IDS[FILTER] || [FILTER]) : null;
-    const pool = ids ? DATA.products.filter((p) => ids.includes(p.c)) : DATA.products;
+    const pool = ids ? DATA.products.filter((p) => ids.includes(p.c)) : (POOL || DATA.products);
     const byCheap = (a, b) => (b.o.length - a.o.length) || ((a.o[0] ? a.o[0].p : 0) - (b.o[0] ? b.o[0].p : 0));
     let list = [], total = 0, msg = '';
     if (qn.length >= 2) {
@@ -800,6 +806,77 @@ function ensureFull() {
     .then(() => { setState(''); });
   return FULL_REQUEST;
 }
+// ---- small index path ----------------------------------------------------
+// A search no longer needs the whole catalogue. The data run publishes a small index
+// (normalized name + id + size, no prices, no offers) and the product details split by
+// shard. We read the index, score the names, then fetch only the shards the matches
+// come from. Any failure falls back to the old full download, so search never goes
+// empty because the index is missing.
+let ASSET_BASE = '', IDX_ALL = null, IDX_SHARDS = new Map(), POOL = null;
+
+async function idxBase() {
+ if (ASSET_BASE) return ASSET_BASE;
+ const r = await fetch('data.json', {cache: 'no-store'});
+ if (!r.ok) throw new Error('data.json ' + r.status);
+ const m = await r.json();
+ if (!m.assetBase) throw new Error('no assetBase');
+ ASSET_BASE = m.assetBase;
+ return ASSET_BASE;
+}
+
+async function idxAll() {
+ if (IDX_ALL) return IDX_ALL;
+ const base = await idxBase();
+ const r = await fetch(base + 'all.json');
+ if (!r.ok) throw new Error('index ' + r.status);
+ IDX_ALL = await r.json();
+ return IDX_ALL;
+}
+
+async function idxDetails(entries) {
+ const base = await idxBase();
+ const want = new Map();
+ for (const e of entries) {
+ if (!want.has(e[3])) want.set(e[3], new Set());
+ want.get(e[3]).add(e[4]);
+ }
+ const out = [];
+ for (const [num, poss] of want) {
+ let rows = IDX_SHARDS.get(num);
+ if (!rows) {
+ const r = await fetch(base + 'd' + num + '.json');
+ if (!r.ok) throw new Error('shard ' + r.status);
+ rows = await r.json();
+ IDX_SHARDS.set(num, rows);
+ }
+ for (const pos of poss) if (rows[pos]) out.push(rows[pos]);
+ }
+ return out;
+}
+
+async function loadSearchPool(qn) {
+ const entries = await idxAll();
+ const forms = searchForms(qn);
+ const typed = qn.split(' ').filter(Boolean);
+ const scored = [];
+ for (const e of entries) {
+ const rel = relevanceOf(e[0], forms, typed);
+ if (rel !== null) scored.push({ e, rel });
+ }
+ scored.sort((a, b) => b.rel - a.rel);
+ const products = await idxDetails(scored.slice(0, 200).map((x) => x.e));
+ for (const p of products) {
+ p._n = norm(p.t);
+ let best = null;
+ for (const o of p.o) {
+ if (!o.up || !(o.up.value > 0)) continue;
+ if (!best || o.up.value < best.value) best = { value: o.up.value, per: o.up.per };
+ }
+ p._u = best;
+ }
+ POOL = products;
+}
+
 $('q').addEventListener('input', render);
 
 $('newNote').addEventListener('click', () => $('noteBox').classList.toggle('hidden'));
