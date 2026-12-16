@@ -718,7 +718,7 @@ function render() {
       }
       all.sort((a, b) => (b.rel - a.rel) || unitCmp(a, b) || byCheap(a.p, b.p));
       total = all.length;
-      const collapsed = collapseDuplicates(all);
+      const collapsed = collapseDuplicates(all).filter((x) => !(x.p.o || []).every((o) => o.out));
       total = collapsed.length;
       list = collapsed.slice(0, SHOW_LIMIT).map((x) => { x.p._also = x.also; return x.p; });
       // Results are on screen: the "getting ready" banner has done its job and must not
