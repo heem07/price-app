@@ -157,10 +157,11 @@ jobs:
           # A separate source that never blocks the catalog: if snapflyer fails, the
           # previous file stays and the rest of the run continues untouched.
           node scripts/snapflyer.js || echo "snapflyer failed; keeping the previous flyer file"
+          node scripts/textsources.js || echo "text sources failed; keeping the previous file"
           if [ -f flyer-deals-min.json ]; then
             git config user.name "price-app bot"
             git config user.email "actions@users.noreply.github.com"
-            git add flyer-deals-min.json
+            git add flyer-deals-min.json text-sources.json
             git diff --cached --quiet || git commit -m "flyer deals $(date -u +%Y%m%d-%H%M)" --quiet
             git push --quiet || true
           fi
