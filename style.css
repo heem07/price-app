@@ -133,7 +133,11 @@ nav button.on{color:#0d6e4f;font-weight:700}
 .fHead { font-weight: 800; font-size: 14px; margin: 14px 2px 2px; }
 .fNote { font-size: 10px; color: #8b9a94; margin: 0 2px 8px; }
 .fList { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
-.fCard { background: #fff; border-radius: 12px; padding: 10px 12px; border: 1px solid #eef2f0; }
+.fCard { background: #fff; border-radius: 12px; padding: 10px 12px; border: 1px solid #eef2f0; display: flex; gap: 10px; align-items: flex-start; }
+.fBody { flex: 1; min-width: 0; }
+.fImg { position: relative; width: 56px; height: 56px; border-radius: 10px; overflow: hidden; flex: 0 0 56px; background: #f5f8f6; }
+.fImg img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; z-index: 1; }
+.fPh { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; color: #c9d3ce; font-weight: 800; font-size: 18px; z-index: 0; }
 .fTop { display: flex; gap: 8px; align-items: baseline; }
 .fName { font-size: 12px; font-weight: 700; flex: 1; min-width: 0; }
 .fUnit { font-size: 10px; color: #8b9a94; }
