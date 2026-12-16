@@ -144,7 +144,7 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           TAG="data-$(date -u +%Y%m%d-%H%M)"
-          gh release create "$TAG" dist/prices.json dist/version.json --title "data $TAG" --notes "automated data run from workflow ${{ github.run_number }}"
+          gh release create "$TAG" dist/prices.json dist/version.json dist/idx/*.json dist/dat/*.json --title "data $TAG" --notes "automated data run from workflow ${{ github.run_number }}"
           echo "TAG=$TAG" >> "$GITHUB_ENV"
       - name: Publish the data manifest
         env:
@@ -157,6 +157,7 @@ jobs:
               dataVersion: v.built,
               count: v.count,
               pricesUrl: 'https://github.com/heem07/price-app/releases/download/' + process.env.TAG + '/prices.json',
+        assetBase: 'https://github.com/heem07/price-app/releases/download/' + process.env.TAG + '/',
               built: new Date().toISOString()
             };
             fs.writeFileSync('dist/data.json', JSON.stringify(out));
