@@ -19,6 +19,11 @@ const LS = {
 };
 
 let DATA = null, VIEW = 'home', FILTER = null, PARTIAL = false;
+// How many search results are on screen. It grows by a page per tap and resets when the
+// query changes, so a broad word like «زيت» (2,400 products) is reachable, not capped.
+let SHOW_LIMIT = 30;
+const SHOW_STEP = 30;
+let LAST_QUERY = '';
 let saved = LS.get('saved', []);      // [{t, best, store}]
 let notes = LS.get('notes', []);      // [{ts, text, product}]
 
@@ -188,10 +193,12 @@ function storeStatusLine() {
   for (const st of TRACKED) if (!STORE_LAST[st]) off.push(storeAr(st) + ' (مفيش أسعار خالص)');
   const parts = [];
   if (off.length) parts.push('غير متاح النهاردة: ' + off.join(' · '));
+  // Named in Arabic, three shelves at most: a long technical list of English category
+  // slugs told the shopper nothing and took a tenth of the screen.
   const temp = Object.keys(TEMP_OFF)
     .filter((st) => TEMP_OFF[st] && TEMP_OFF[st].length)
-    .map((st) => storeAr(st) + ': ' + TEMP_OFF[st].slice(0, 6).join('، ') + (TEMP_OFF[st].length > 6 ? ' وغيرها' : ''));
-  if (temp.length) parts.push('غير متاح مؤقتاً (المحل رد خطأ): ' + temp.join(' · '));
+    .map((st) => storeAr(st) + ': ' + TEMP_OFF[st].slice(0, 3).join('، ') + (TEMP_OFF[st].length > 3 ? ' وغيرها' : ''));
+  if (temp.length) parts.push('أقسام مش متاحة مؤقتاً: ' + temp.join(' · '));
   return parts.join(' · ');
 }
 function paintStoreStatus() {
@@ -208,23 +215,30 @@ function productLi(p) {
   const isSaved = saved.some((s) => s.t === p.t);
   const bestFresh = p.o[0] && (p.o[0].f === 'n' || p.o[0].f === 'r');
   const offers = p.o.map((o) =>
-    '<div class="offer"><span class="st">' + esc(storeAr(o.st)) + (o.u ? ' <a href="' + esc(o.u) + '" target="_blank" rel="noopener">فتح</a>' : '') + '</span>' +
+    '<div class="offer"><span class="st">' + esc(storeAr(o.st)) + (o.u ? ' <a href="' + esc(o.u) + '" target="_blank" rel="noopener">فتح</a>' : '') +
+    // Seoudi prices come from the site's default store view, not from a chosen branch:
+    // the number can differ by district, so the row says which price this is.
+    (o.st === 'seoudi' ? ' <span class="branch">سعر الموقع الأساسي</span>' : '') + '</span>' +
     '<span><span class="price">' + fmt(o.p) + ' ج</span>' +
     (o.up ? ' <span class="unit">' + o.up.value + ' ج/' + esc(o.up.per) + '</span>' : '') +
     (o.wz ? ' <span class="wz">الدستة ' + fmt(o.wz) + ' ج</span>' : '') +
     (o.out ? ' <span class="ft ft-x">خلص</span>' : '') +
     freshTag(o) +
-    (o.fake ? ' <span class="fake">خصم وهمي؟</span>' : '') +
+
     (o.drop ? ' <span class="drop">نزل</span>' : '') +
     '</span></div>').join('');
   const best = p.o[0];
+  // The same product listed under several titles from one store: one card, and the
+  // number says how many rows it stands for.
+  const alsoLine = p._also ? '<div class="sz">و' + p._also + ' عرض تاني لنفس المنتج</div>' : '';
   const unitLine = p._u ? (sizeTxt(p.s) ? ' · ' : '') + 'الأوفر ' + p._u.value + ' ج/' + p._u.per : '';
-  return '<li><div class="pt">' + esc(p.t) + '</div>' +
+  return '<li><div class="resRow">' + thumb(p, 'resImg', false) + '<div class="resMain">' + '<div class="pt">' + esc(p.t) + '</div>' +
     (sizeTxt(p.s) || unitLine ? '<div class="sz">' + sizeTxt(p.s) + unitLine + '</div>' : '') +
+    alsoLine +
     (bestFresh ? '' : '<div class="warnline">أرخص سعر هنا لسه متأكدش — راجعه قبل ما تعتمد عليه</div>') +
     offers +
     '<div class="row tight"><button data-save="' + esc(p.t) + '" data-best="' + best.p + '" data-store="' + esc(best.st) + '">' +
-    (isSaved ? 'محفوظ ✓' : 'احفظها') + '</button></div></li>';
+    (isSaved ? 'محفوظ ✓' : 'احفظها') + '</button></div></div></li>';
 }
 
 
@@ -598,12 +612,33 @@ function unitCmp(a, b) {
   return 0;
 }
 
+// Two rows that are the same thing to a shopper: same cheapest offer (store + price) and
+// the same size. The catalog can hold the same product under three titles from one store
+// (a duplicate feed row), and thirty cards of "Persil 3.25kg at 270 from seoudi" reads as
+// a broken search. One card stands for the group and says how many rows it covers.
+function collapseDuplicates(rows) {
+  const out = [];
+  const seen = new Map();
+  for (const x of rows) {
+    const o = (x.p.o || [])[0];
+    const sz = x.p.s && x.p.s.qty ? x.p.s.qty + x.p.s.base : '';
+    const key = o ? o.st + '|' + Math.round(o.p) + '|' + sz : 'p|' + x.p.t;
+    const hit = seen.get(key);
+    if (hit) { hit.also = (hit.also || 0) + 1; continue; }
+    const row = { p: x.p, also: 0 };
+    seen.set(key, row);
+    out.push(row);
+  }
+  return out;
+}
+
 function render() {
   if (!DATA) return;
   paintStoreStatus();
   if (VIEW === 'home') { renderHome(); return; }
   if (VIEW === 'search') {
     const qn = norm($('q').value);
+    if (qn !== LAST_QUERY) { LAST_QUERY = qn; SHOW_LIMIT = 30; }
     const ul = $('results');
     // Searching or opening a shelf needs the whole catalogue, not the home pool.
     // The download happens once, then PARTIAL is false and this guard stops firing.
@@ -629,7 +664,9 @@ function render() {
       }
       all.sort((a, b) => (b.rel - a.rel) || unitCmp(a, b) || byCheap(a.p, b.p));
       total = all.length;
-      list = all.slice(0, 30).map((x) => x.p);
+      const collapsed = collapseDuplicates(all);
+      total = collapsed.length;
+      list = collapsed.slice(0, SHOW_LIMIT).map((x) => { x.p._also = x.also; return x.p; });
       if (total) msg = total > list.length ? 'لقينا ' + total + ' منتج، بنعرض أول ' + list.length : 'لقينا ' + total + ' منتج';
       else {
         // Nothing carries every word. Before giving up, try the singular of a plural query.
@@ -645,7 +682,7 @@ function render() {
           hits.sort((a, b) => (b.rel - a.rel) || unitCmp(a, b) || byCheap(a.p, b.p));
           if (hits.length) {
             total = hits.length;
-            list = hits.slice(0, 30).map((x) => x.p);
+            list = hits.slice(0, SHOW_LIMIT).map((x) => x.p);
             msg = '<div class="filterline">مفيش نتايج لكلمة «' + esc(qn) + '». دي نتايج «' + esc(sing) + '»:</div>';
           }
         }
@@ -663,7 +700,10 @@ function render() {
     } else {
       list = pool.slice().sort(byCheap).slice(0, 30);
     }
-    $('count').innerHTML = (FILTER ? '<div class="filterline">' + esc((HOME_SHELVES.find((h) => h.id === FILTER) || {}).label || shelfLabel(FILTER)) + ' <button data-nofilter="1">شيل الفلتر</button></div>' : '') + msg;
+    // A shopper does not stop at thirty. The rest of the list is already in memory, so
+    // "show more" is rendering cost only — never another download.
+    const moreBtn = total > list.length ? ' <button data-more="1">عرض ' + Math.min(SHOW_STEP, total - list.length) + ' كمان</button>' : '';
+    $('count').innerHTML = (FILTER ? '<div class="filterline">' + esc((HOME_SHELVES.find((h) => h.id === FILTER) || {}).label || shelfLabel(FILTER)) + ' <button data-nofilter="1">شيل الفلتر</button></div>' : '') + msg + moreBtn;
     ul.innerHTML = list.map(productLi).join('');
   }
   if (VIEW === 'saved') {
@@ -695,6 +735,7 @@ document.addEventListener('click', (e) => {
   if (t.dataset && t.dataset.v) go(t.dataset.v);
   if (t.dataset && t.dataset.shelf) { FILTER = t.dataset.shelf; $('q').value = ''; go('search'); }
   if (t.dataset && t.dataset.nofilter) { FILTER = null; render(); }
+  if (t.dataset && t.dataset.more) { SHOW_LIMIT += SHOW_STEP; render(); }
   if (t.id === 'homeSearch' || (t.parentElement && t.parentElement.id === 'homeSearch')) { FILTER = null; go('search'); setTimeout(() => $('q').focus(), 0); }
 });
 
@@ -729,7 +770,25 @@ const qs = new URLSearchParams(location.search);
 const initialQ = qs.get('q');
 if (initialQ) $('q').value = initialQ;
 const initialV = qs.get('v');
-if (initialV && ['home', 'search', 'saved', 'notes'].includes(initialV)) go(initialV);
+// Come back to where the shopper left off: the same screen, the same query, the same
+// scroll position. A price app is used in bursts at the shelf, and losing the search
+// means retyping it every time.
+function saveResume() {
+  try { LS.set('resume', { v: VIEW, q: $('q').value, y: window.scrollY }); } catch {}
+}
+window.addEventListener('pagehide', saveResume);
+window.addEventListener('beforeunload', saveResume);
+
+(function resume() {
+  const r = LS.get('resume', null);
+  const startV = (initialV && ['home', 'search', 'saved', 'notes'].includes(initialV)) ? initialV : (r && r.v);
+  if (startV && ['home', 'search', 'saved', 'notes'].includes(startV)) go(startV);
+  if (r && r.q && startV === 'search') {
+    $('q').value = r.q;
+    render();
+  }
+  if (r && r.y > 0) setTimeout(() => window.scrollTo(0, r.y), 60);
+})();
 
 function setState(text, busy, retry) {
   const el = $('state');
