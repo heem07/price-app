@@ -822,8 +822,11 @@ async function idxBase() {
  const r = await fetch('data.json', {cache: 'no-store'});
  if (!r.ok) throw new Error('data.json ' + r.status);
  const m = await r.json();
- if (!m.assetBase) throw new Error('no assetBase');
- ASSET_BASE = m.assetBase;
+ // The index files sit next to prices.json in the same data release, so the base is
+ // whatever directory data.json already points at, with the file name cut off.
+ const from = m.assetBase || (m.pricesUrl ? m.pricesUrl.replace(/[^/]*$/, '') : '');
+ if (!from) throw new Error('no data base');
+ ASSET_BASE = from;
  return ASSET_BASE;
 }
 
