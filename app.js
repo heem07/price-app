@@ -641,9 +641,11 @@ function sizeSig(p) {
 }
 
 function collapseDuplicates(rows) {
- // Same store + same price + same size is one offer, even when the two feeds spell
- // the size differently ("2.6 L" / "2.6 لتر"). A different colour or scent at the
- // same price is a different product, so the variant words have to match too.
+ // One card = one product, not one offer: every store's price for the same product
+ // lands on one card, cheapest first. Store and price are never part of the key.
+ // Records merge when the normalized size matches AND the names are the same product
+ // (same colour/scent words, strong word overlap). When in doubt, keep them apart:
+ // a wrong merge hides a real product, which is worse than two cards.
  const VARIANTS = new Set(['black','white','color','colour','rose','dark','blue','green','lemon',
  'lavender','original','sensitive','fresh','mint','peach','apple','jasmine','vanilla','gold','silver',
  'red','pink','yellow','اسود','ابيض','ملون','ورد','غامق','ازرق','اخضر','اصفر','احمر','ليمون','لافندر','ياسمين']);
@@ -653,19 +655,28 @@ function collapseDuplicates(rows) {
  const out = [];
  const buckets = new Map();
  for (const x of rows) {
- const o = (x.p.o || [])[0];
- const sz = sizeSig(x.p);
- const key = o ? o.st + '|' + Math.round(o.p) + '|' + sz : 'p|' + norm(x.p.t);
+ const sz = sizeSig(x.p) || norm(x.p.t);
  const w = words(x.p.t);
  const v = variants(w);
- const bucket = buckets.get(key);
+ const bucket = buckets.get(sz);
  let hit = null;
- if (bucket) for (const cand of bucket) { if (cand.v === v && overlap(cand.w, w) >= 0.5) { hit = cand; break; } }
- if (hit) { hit.also = (hit.also || 0) + 1; continue; }
- const row = { p: x.p, also: 0, w, v };
- if (bucket) bucket.push(row); else buckets.set(key, [row]);
+ if (bucket) for (const cand of bucket) { if (cand.v === v && overlap(cand.w, w) >= 0.85) { hit = cand; break; } }
+ if (!hit) {
+ const row = { p: Object.assign({}, x.p, { o: (x.p.o || []).slice() }), also: 0, w, v };
+ if (bucket) bucket.push(row); else buckets.set(sz, [row]);
  out.push(row);
+ continue;
  }
+ const have = new Set(hit.p.o.map((o) => o.st + '|' + Math.round(o.p) + '|' + (o.u || '')));
+ for (const o of x.p.o || []) {
+ const k = o.st + '|' + Math.round(o.p) + '|' + (o.u || '');
+ if (have.has(k)) continue;
+ have.add(k);
+ hit.p.o.push(o);
+ }
+ hit.also = (hit.also || 0) + 1;
+ }
+ for (const row of out) row.p.o.sort((a, b) => (a.p - b.p) || String(a.st).localeCompare(String(b.st)));
  return out;
 }
 
