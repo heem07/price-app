@@ -150,6 +150,20 @@ jobs:
           if [ -d dist/idx ]; then FILES="$FILES dist/idx/*.json dist/dat/*.json"; fi
           gh release create "$TAG" $FILES --title "data $TAG" --notes "automated data run from workflow ${{ github.run_number }}"
           echo "TAG=$TAG" >> "$GITHUB_ENV"
+      - name: Flyer deals from snapflyer (isolated source)
+        if: ${{ !inputs.restamp }}
+        continue-on-error: true
+        run: |
+          # A separate source that never blocks the catalog: if snapflyer fails, the
+          # previous file stays and the rest of the run continues untouched.
+          node scripts/snapflyer.js || echo "snapflyer failed; keeping the previous flyer file"
+          if [ -f flyer-deals-min.json ]; then
+            git config user.name "price-app bot"
+            git config user.email "actions@users.noreply.github.com"
+            git add flyer-deals-min.json
+            git diff --cached --quiet || git commit -m "flyer deals $(date -u +%Y%m%d-%H%M)" --quiet
+            git push --quiet || true
+          fi
       - name: Publish the data manifest
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
