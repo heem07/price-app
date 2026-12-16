@@ -233,6 +233,22 @@ function variantConflict(a, b) {
   return false;
 }
 
+// The barcode on a product, as one canonical key, or null when the id is not a barcode.
+// EAN-13, UPC-A (12 digits, the same code with a leading zero) and EAN-8 all appear in
+// Egyptian catalogs; each is checked with its own checksum before it is trusted.
+function barcodeKey(id) {
+  const s = String(id || '');
+  const ok = (digits, checkAt, stride) => {
+    let sum = 0;
+    for (let i = 0; i < checkAt; i++) sum += (+digits[i]) * ((i % 2) ? 3 : 1);
+    return (10 - (sum % 10)) % 10 === +digits[checkAt];
+  };
+  if (/^\d{13}$/.test(s)) return ok(s, 12) ? s : null;
+  if (/^\d{12}$/.test(s)) return ok('0' + s, 12) ? '0' + s : null;
+  if (/^\d{8}$/.test(s)) return ok(s, 7) ? 'ean8:' + s : null;
+  return null;
+}
+
 function loadAll() {
   const rows = [];
   for (const f of fs.readdirSync(DB_DIR)) {
@@ -254,6 +270,7 @@ function loadAll() {
         last: p.last || null,
         snap: db.updated || null,
         wz: p.wz || null,
+        stock: p.stock || null,
         norm, core, size,
         grams: size ? size.qty : null,
         base: size ? size.base : null,
@@ -318,6 +335,20 @@ function build() {
     });
   }
 
+  // Pass 1b: barcode. Seoudi and Hyperone use the EAN-13 as their product id (93% and 83%
+  // of rows), so an identical valid barcode is proof of the same product and outranks any
+  // title similarity. The checksum rejects internal SKUs that merely look like 13 digits,
+  // and the store guard still keeps two rows of one store apart.
+  {
+    const byEan = new Map();
+    rows.forEach((r, i) => {
+      const bc = barcodeKey(r.id);
+      if (!bc) return;
+      const prev = byEan.get(bc);
+      if (prev != null) fuzzyUnion(prev, i); else byEan.set(bc, i);
+    });
+  }
+
   // Pass 2: fuzzy merge within (base, size ±2%) blocks, sized rows only
   const sized = rows.map((r, i) => ({ r, i })).filter((x) => x.r.base && x.r.grams);
   for (const base of ['g', 'ml', 'pcs']) {
@@ -360,6 +391,18 @@ function build() {
           const contJ = process.env.CONT_LOOSE === '1' ? 0.65 : 0.7;
           same = containment(wa, wb) >= 0.8 && jaccard(wa, wb) >= contJ;
         }
+        // A shared manufacturer model code is decisive on its own: two stores listing
+        // FAF-D1500B are the same appliance however differently they word the rest.
+        // Spec-like tokens (5l, 1500w, 8gb) are not model codes and never decide this.
+        if (!same) {
+          const mma = ra.models || (ra.models = modelTokens(ra.norm));
+          const mmb = rb.models || (rb.models = modelTokens(rb.norm));
+          let strong = 0;
+          for (const t of mma) {
+            if (mmb.has(t) && t.length >= 5 && !SPEC_TOKEN.test(t) && !CPU_TOKEN.test(t)) strong++;
+          }
+          if (strong > 0) same = true;
+        }
         if (!same) continue;
         // Different digit tokens (storage, model, pack size) = different product.
         if (!sameDigits(ra.core, rb.core)) continue;
@@ -391,11 +434,22 @@ function build() {
     const stores = new Set(members.map((m) => m.store));
     // Representative title: the shortest member title reads cleanest
     const rep = members.slice().sort((a, b) => a.title.length - b.title.length)[0];
-    const offers = members
+    // One offer per store per product. A store can list the same product twice (two
+    // weights, two pack sizes, a duplicate feed row); the app then showed them as two
+    // competing stores and picked the cheaper as if it were a rival price. Keep the
+    // cheapest row of that store, and on a tie the one checked most recently.
+    const perStore = new Map();
+    for (const m of members) {
+      const cur = perStore.get(m.store);
+      if (!cur || m.price < cur.price || (m.price === cur.price && String(m.last || '') > String(cur.last || ''))) {
+        perStore.set(m.store, m);
+      }
+    }
+    const offers = [...perStore.values()]
       .map((m) => {
         const o = {
           store: m.store, id: m.id, title: m.title, price: m.price, old: m.old,
-          url: m.url, img: m.img, last: m.last, snap: m.snap, wz: m.wz || null,
+          url: m.url, img: m.img, last: m.last, snap: m.snap, wz: m.wz || null, stock: m.stock || null,
           size: m.size, unitPrice: m.unit, median30: m.median,
         };
         // Fake-sale / real-drop flags vs the product's own 30-day median.
