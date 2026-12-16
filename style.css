@@ -127,3 +127,18 @@ nav button.on{color:#0d6e4f;font-weight:700}
 .resImg img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; z-index: 1; }
 /* Seoudi's number is the website's default store price, not a branch price. */
 .branch { font-size: 10px; color: #8b9a94; margin-inline-start: 4px; }
+
+/* Chain flyer deals. A flyer price is a chain price, not a branch price, and the card
+   says so on its own line so nobody reads it as the Mansoura shelf price. */
+.fHead { font-weight: 800; font-size: 14px; margin: 14px 2px 2px; }
+.fNote { font-size: 10px; color: #8b9a94; margin: 0 2px 8px; }
+.fList { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.fCard { background: #fff; border-radius: 12px; padding: 10px 12px; border: 1px solid #eef2f0; }
+.fTop { display: flex; gap: 8px; align-items: baseline; }
+.fName { font-size: 12px; font-weight: 700; flex: 1; min-width: 0; }
+.fUnit { font-size: 10px; color: #8b9a94; }
+.fPrice { font-size: 13px; margin-top: 4px; }
+.fPrice s { color: #b9c4bf; font-size: 11px; }
+.fMeta { display: flex; gap: 6px; align-items: center; font-size: 10px; color: #6d7d77; margin-top: 2px; }
+.fTag { background: #eef6f1; color: #2f6b4f; border-radius: 6px; padding: 1px 5px; font-size: 9px; }
+.fValid { font-size: 9px; color: #98a5a0; margin-top: 3px; }
