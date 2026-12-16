@@ -126,8 +126,20 @@ function parseFlyer(html, link) {
   // The phone does not need 5,000 flyer rows to show a flyer block: the best discounts,
   // compact field names, validity and store kept. This is the file the app fetches.
   const todayStr = today();
+  // The app is a grocery and household app, not a flyer dump: an offer that the
+  // classifier cannot place in a grocery/household category is not shown.
+  const { classify } = require('../categories');
+  const seen = new Set();
   const min = offers
     .filter((o) => !o.validUntil || o.validUntil >= todayStr)
+    .filter((o) => classify(o.title) !== null)
+    .filter((o) => {
+      // The same row can appear on two flyer pages; keep it once.
+      const key = o.title + '|' + o.store + '|' + o.price;
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    })
     .sort((a, b) => (b.discountPct || 0) - (a.discountPct || 0))
     .slice(0, 400)
     .map((o) => ({ t: o.title, u: o.unit, p: o.price, o: o.oldPrice, st: o.store, vu: o.validUntil, img: o.image, url: o.url }));
