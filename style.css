@@ -117,3 +117,10 @@ nav button.on{color:#0d6e4f;font-weight:700}
 .hero { display: flex; gap: 12px; align-items: flex-start; }
 .heroBody { flex: 1; min-width: 0; }
 .more { text-align: center; font-size: 10px; color: #8b9a94; padding: 12px 0; }
+
+/* Search results carry a picture and a price line, like the home rows do. */
+.resRow { display: flex; gap: 10px; align-items: flex-start; }
+.resMain { flex: 1; min-width: 0; }
+.resImg { width: 56px; height: 56px; border-radius: 10px; }
+/* Seoudi's number is the website's default store price, not a branch price. */
+.branch { font-size: 10px; color: #8b9a94; margin-inline-start: 4px; }
