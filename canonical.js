@@ -271,6 +271,7 @@ function loadAll() {
         snap: db.updated || null,
         wz: p.wz || null,
         stock: p.stock || null,
+        cat: p.cat || null,
         norm, core, size,
         grams: size ? size.qty : null,
         base: size ? size.base : null,
@@ -449,7 +450,7 @@ function build() {
       .map((m) => {
         const o = {
           store: m.store, id: m.id, title: m.title, price: m.price, old: m.old,
-          url: m.url, img: m.img, last: m.last, snap: m.snap, wz: m.wz || null, stock: m.stock || null,
+          url: m.url, img: m.img, last: m.last, snap: m.snap, wz: m.wz || null, stock: m.stock || null, cat: m.cat || null,
           size: m.size, unitPrice: m.unit, median30: m.median,
         };
         // Fake-sale / real-drop flags vs the product's own 30-day median.

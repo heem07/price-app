@@ -21,11 +21,12 @@ function upsert(dir, storeFile, found, day) {
     if (cur) {
       cur.t = p.title; cur.price = p.price; cur.old = p.oldPrice; cur.url = p.url; cur.img = p.image || cur.img || null;
       if ('stock' in p) cur.stock = p.stock || null;
+      if ('cat' in p) cur.cat = p.cat || null;
       cur.last = d;
       cur.ph = cur.ph || {};
       cur.ph[d] = p.price;
     } else {
-      db.products[p.id] = { t: p.title, price: p.price, old: p.oldPrice, url: p.url, img: p.image || null, stock: p.stock || null, first: d, last: d, ph: { [d]: p.price } };
+      db.products[p.id] = { t: p.title, price: p.price, old: p.oldPrice, url: p.url, img: p.image || null, stock: p.stock || null, cat: p.cat || null, first: d, last: d, ph: { [d]: p.price } };
       fresh++;
     }
   }

@@ -265,7 +265,9 @@ async function crawlGhazawy(cursor, budget, errors) {
       const price = parseFloat(pr[1].replace(/,/g, ''));
       if (!(price > 0)) continue;
       const im = block.match(/data-src="(https:\/\/elghazawy\.b-cdn\.net\/[^"]+)"/);
-      found.push({ id: link, title: nm[1].trim(), price, oldPrice: null, url: link, image: im ? im[1] : null });
+      // The shelf this row came from: publish needs it to tell a checked price from a
+      // price that only got a date while its shelf was returning 500.
+      found.push({ id: link, title: nm[1].trim(), price, oldPrice: null, url: link, image: im ? im[1] : null, cat: slug });
     }
     cursor.next++;
     await sleep(POLITE_MS);

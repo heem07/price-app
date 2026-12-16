@@ -74,7 +74,11 @@ function build() {
   let status = { runs: {}, sources: {} };
   try { status = JSON.parse(fs.readFileSync(path.join(ROOT, 'status.json'), 'utf8')); } catch {}
 
-  // Slim payload: per product keep title/size + best 5 offers by price.
+  const { failedPairs, demoteFailedShelf } = require('./freshness');
+
+// Slim payload: per product keep title/size + best 5 offers by price.
+  const FAILED = failedPairs(status);
+
   const products = canon.products.map((p) => ({
     t: p.title,
     s: p.size || null,
@@ -101,6 +105,9 @@ function build() {
           // instead of presenting it as the cheapest thing on the shelf.
           if (o.stock === 'out') x.out = 1;
           x.f = freshnessState(o.last, newestSeen, today, ttl);
+          // The shelf that this price came from failed in the run that stamped it:
+          // the date is not a successful check, so it cannot read as one.
+          x.f = demoteFailedShelf(x.f, o, FAILED);
           return x;
         })
         // A price we cannot stand behind never outranks one we can, however low it is.
