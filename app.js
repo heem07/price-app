@@ -721,6 +721,9 @@ function render() {
       const collapsed = collapseDuplicates(all);
       total = collapsed.length;
       list = collapsed.slice(0, SHOW_LIMIT).map((x) => { x.p._also = x.also; return x.p; });
+      // Results are on screen: the "getting ready" banner has done its job and must not
+      // sit on top of them.
+      setState('');
       if (total) msg = total > list.length ? 'لقينا ' + total + ' منتج، بنعرض أول ' + list.length : 'لقينا ' + total + ' منتج';
       else {
         // Nothing carries every word. Before giving up, try the singular of a plural query.
@@ -800,7 +803,7 @@ let FULL_REQUEST = null;
 function ensureFull() {
   if (!PARTIAL) return Promise.resolve();
   if (FULL_REQUEST) return FULL_REQUEST;
-  setState('بنحمّل كل الأسعار عشان البحث. أول مرة بس.', true, false);
+  setState('بنجهّز البحث. أول مرة بس.', true, false);
   FULL_REQUEST = loadData(false, true)
     .catch(() => { toast('معرفناش نحمّل كل الأسعار، جرب تاني'); FULL_REQUEST = null; })
     .then(() => { setState(''); });
@@ -926,7 +929,7 @@ function setState(text, busy, retry) {
 
 async function boot() {
   $('q').disabled = true;
-  setState(DATA ? '' : 'بنحمّل الأسعار. الملف حوالي ٢ ميجا، بياخد لحظات أول مرة وبعدها بيتخزن على الموبايل.', true, false);
+  setState(DATA ? '' : 'بنحمّل الأسعار. أول مرة بس، وبعدها بتتخزن على الموبايل.', true, false);
   try {
     await loadData(false);
     await loadStatus();
