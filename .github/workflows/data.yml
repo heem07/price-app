@@ -157,7 +157,6 @@ jobs:
               dataVersion: v.built,
               count: v.count,
               pricesUrl: 'https://github.com/heem07/price-app/releases/download/' + process.env.TAG + '/prices.json',
-              assetBase: 'https://github.com/heem07/price-app/releases/download/' + process.env.TAG + '/',
               built: new Date().toISOString()
             };
             fs.writeFileSync('dist/data.json', JSON.stringify(out));
