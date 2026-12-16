@@ -641,19 +641,32 @@ function sizeSig(p) {
 }
 
 function collapseDuplicates(rows) {
-  const out = [];
-  const seen = new Map();
-  for (const x of rows) {
-    const o = (x.p.o || [])[0];
-    const sz = sizeSig(x.p);
-    const key = o ? o.st + '|' + Math.round(o.p) + '|' + sz : 'p|' + norm(x.p.t);
-    const hit = seen.get(key);
-    if (hit) { hit.also = (hit.also || 0) + 1; continue; }
-    const row = { p: x.p, also: 0 };
-    seen.set(key, row);
-    out.push(row);
-  }
-  return out;
+ // Same store + same price + same size is one offer, even when the two feeds spell
+ // the size differently ("2.6 L" / "2.6 لتر"). A different colour or scent at the
+ // same price is a different product, so the variant words have to match too.
+ const VARIANTS = new Set(['black','white','color','colour','rose','dark','blue','green','lemon',
+ 'lavender','original','sensitive','fresh','mint','peach','apple','jasmine','vanilla','gold','silver',
+ 'red','pink','yellow','اسود','ابيض','ملون','ورد','غامق','ازرق','اخضر','اصفر','احمر','ليمون','لافندر','ياسمين']);
+ const words = (s) => new Set(norm(s).replace(/[^\w\u0621-\u064A.]+/g, ' ').split(' ').filter((w) => w.length > 1));
+ const variants = (set) => { const v = []; for (const w of set) if (VARIANTS.has(w)) v.push(w); return v.sort().join(','); };
+ const overlap = (a, b) => { let n = 0; for (const w of a) if (b.has(w)) n++; return n / Math.max(1, Math.min(a.size, b.size)); };
+ const out = [];
+ const buckets = new Map();
+ for (const x of rows) {
+ const o = (x.p.o || [])[0];
+ const sz = sizeSig(x.p);
+ const key = o ? o.st + '|' + Math.round(o.p) + '|' + sz : 'p|' + norm(x.p.t);
+ const w = words(x.p.t);
+ const v = variants(w);
+ const bucket = buckets.get(key);
+ let hit = null;
+ if (bucket) for (const cand of bucket) { if (cand.v === v && overlap(cand.w, w) >= 0.5) { hit = cand; break; } }
+ if (hit) { hit.also = (hit.also || 0) + 1; continue; }
+ const row = { p: x.p, also: 0, w, v };
+ if (bucket) bucket.push(row); else buckets.set(key, [row]);
+ out.push(row);
+ }
+ return out;
 }
 
 function render() {
