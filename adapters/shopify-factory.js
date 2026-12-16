@@ -37,7 +37,11 @@ async function loadCatalog() {
     for (const p of list) {
       for (const v of p.variants || []) {
         const price = parseFloat(v.price);
-        if (!(price > 0) || v.available === false) continue;
+        // A sold-out variant is still information: the shop has the product, you just
+        // cannot buy it today. Keep it, marked, instead of hiding it. The app shows it
+        // as «خلص» and never ranks it above a price you can actually pay.
+        if (!(price > 0)) continue;
+        const soldOut = v.available === false;
         const title = (p.title + (v.title && v.title !== 'Default Title' ? ' ' + v.title : '')).trim();
         items.push({
           store: name,
@@ -48,6 +52,7 @@ async function loadCatalog() {
           url: BASE + '/products/' + p.handle,
           image: (p.images && p.images[0] && p.images[0].src) || null,
           category: classify(title + ' ' + (p.product_type || '')),
+          stock: soldOut ? 'out' : null,
           _n: norm(title + ' ' + (p.vendor || '') + ' ' + (p.product_type || '')),
         });
       }
