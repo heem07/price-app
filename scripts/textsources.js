@@ -71,11 +71,19 @@ async function farmbox() {
       // "جنيا زبيب احمر صغير 1كجم=160ج" and similar: name, optional size, =price
       const m = line.match(/^(.{3,60}?)\s*[=:]\s*(\d+(?:\.\d+)?)\s*ج/);
       if (!m) continue;
-      const sizeM = m[1].match(/(\d+(?:\.\d+)?)\s*(كجم|كيلو|جم|جرام|لتر)/);
+      // The size is its own field so a search for «تمر سيوة» can match the name and a
+      // price-per-kilo can be computed later. The name stays exactly as the post wrote it.
+      const nameRaw = m[1].replace(/\s+/g, ' ').trim();
+      const withQty = nameRaw.match(/(\d+(?:\.\d+)?)\s*(كجم|كيلو|كغ|جم|جرام|لتر|مل)/);
+      const unitOnly = nameRaw.match(/(كجم|كيلو|كغ|جم|جرام|لتر|مل)(?![\u0621-\u064A])/);
+      const sizeQty = withQty ? parseFloat(withQty[1]) : null;
+      const sizeUnit = withQty ? withQty[2] : (unitOnly ? unitOnly[1] : null);
       out.push({
-        name: m[1].replace(/\s+/g, ' ').trim(),
+        name: nameRaw,
         price: parseFloat(m[2]),
-        size: sizeM ? sizeM[1] + ' ' + sizeM[2] : null,
+        size: sizeUnit ? (sizeQty ? sizeQty + ' ' + sizeUnit : sizeUnit) : null,
+        sizeQty,
+        sizeUnit,
         date,
         url: post ? 'https://t.me/' + post : null,
       });
