@@ -134,6 +134,40 @@ function build() {
   const prices = { schema: SCHEMA, built, verified, syncedAt, count: products.length, freshness, products };
   fs.writeFileSync(path.join(DIST, 'prices.json'), JSON.stringify(prices));
   fs.writeFileSync(path.join(DIST, 'version.json'), JSON.stringify({ schema: SCHEMA, built, verified, syncedAt, count: products.length, freshness }));
+
+  // ---- small search index -------------------------------------------------
+  // The phone used to download the whole prices.json (tens of MB) just to search it.
+  // This index carries only what a search needs: the normalized name, the product id
+  // and the normalized size. No prices, no offers, no images. It is split by the first
+  // character of the name, so typing "برسيل" loads one small file, not the catalogue.
+  const NORMIDX = (s) => (s || '').toLowerCase()
+    .replace(/[أإآٱ]/g, 'ا').replace(/ة/g, 'ه').replace(/ى/g, 'ي')
+    .replace(/[\u064B-\u0652]/g, '').replace(/\s+/g, ' ').trim();
+  const shardOf = (n) => {
+    const c = (n || '#').charAt(0);
+    return /[a-z0-9\u0621-\u064A]/.test(c) ? c : '_';
+  };
+  const sizeKey = (p) => {
+    if (!p.s || !(p.s.qty > 0)) return '';
+    const base = p.s.base === 'g' ? 'g' : (p.s.base === 'ml' ? 'ml' : String(p.s.base || ''));
+    return String(Math.round(p.s.qty * 1000) / 1000) + base;
+  };
+  const idxDir = path.join(DIST, 'idx');
+  fs.rmSync(idxDir, { recursive: true, force: true });
+  fs.mkdirSync(idxDir, { recursive: true });
+  const shards = new Map();
+  products.forEach((p, i) => {
+    const n = NORMIDX(p.t);
+    const k = shardOf(n);
+    if (!shards.has(k)) shards.set(k, []);
+    shards.get(k).push([n, i, sizeKey(p)]);
+  });
+  let idxBytes = 0;
+  for (const [k, arr] of shards) {
+    const body = JSON.stringify(arr);
+    idxBytes += Buffer.byteLength(body);
+    fs.writeFileSync(path.join(idxDir, encodeURIComponent(k) + '.json'), body);
+  }
   // Assets live in public/ locally and at the repo root in CI; copy whichever exists.
   for (const name of ['icon.svg', 'icon-192.png', 'icon-512.png', 'manifest.webmanifest']) {
     for (const dir of ['public', '.']) {
@@ -161,7 +195,7 @@ function build() {
   fs.writeFileSync(path.join(DIST, 'sw.js'), SW);
 
   const kb = Math.round(fs.statSync(path.join(DIST, 'prices.json')).size / 1024);
-  console.log(`publish: dist/ built — ${products.length} products, prices.json ${kb} KB, built ${built}`);
+  console.log(`publish: dist/ built — ${products.length} products, prices.json ${kb} KB, idx ${Math.round(idxBytes / 1024)} KB in ${shards.size} shards, built ${built}`);
 }
 
 const SW = `// App shell cache + data freshness. Code changes ship as a new cache name;
