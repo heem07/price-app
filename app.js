@@ -12,6 +12,15 @@ const sizeTxt = (s) => {
   if (b === 'ml') return (s.qty >= 1000 ? (s.qty / 1000) + ' لتر' : s.qty + ' مل');
   return s.qty + ' قطعة';
 };
+// A unit price on a tiny pack is arithmetic, not shopping: 10 ml of perfume divided into
+// a litre prints 8,000 ج/لتر and reads like a mistake (owner, 2026-12-17). Under 50 ml or
+// 50 g the card shows the price alone and drops the per-unit line.
+const tinyPack = (p) => {
+  const s = p && p.s;
+  if (!s || !(s.qty > 0)) return false;
+  if (s.base !== 'g' && s.base !== 'ml') return false;
+  return s.qty < 50;
+};
 const toast = (m) => { const t = $('toast'); t.textContent = m; t.classList.add('on'); setTimeout(() => t.classList.remove('on'), 2200); };
 const LS = {
   get: (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } },
@@ -214,13 +223,14 @@ function paintStoreStatus() {
 function productLi(p) {
   const isSaved = saved.some((s) => s.t === p.t);
   const bestFresh = p.o[0] && (p.o[0].f === 'n' || p.o[0].f === 'r');
+  const tiny = tinyPack(p);
   const offers = p.o.map((o) =>
     '<div class="offer"><span class="st">' + esc(storeAr(o.st)) + (o.u ? ' <a href="' + esc(o.u) + '" target="_blank" rel="noopener">فتح</a>' : '') +
     // Seoudi prices come from the site's default store view, not from a chosen branch:
     // the number can differ by district, so the row says which price this is.
     (o.st === 'seoudi' ? ' <span class="branch">سعر الموقع الأساسي</span>' : '') + '</span>' +
     '<span><span class="price">' + fmt(o.p) + ' ج</span>' +
-    (o.up ? ' <span class="unit">' + o.up.value + ' ج/' + esc(o.up.per) + '</span>' : '') +
+    (o.up && !tiny ? ' <span class="unit">' + o.up.value + ' ج/' + esc(o.up.per) + '</span>' : '') +
     (o.wz ? ' <span class="wz">الدستة ' + fmt(o.wz) + ' ج</span>' : '') +
     (o.out ? ' <span class="ft ft-x">خلص</span>' : '') +
     freshTag(o) +
@@ -231,7 +241,7 @@ function productLi(p) {
   // The same product listed under several titles from one store: one card, and the
   // number says how many rows it stands for.
   const alsoLine = p._also ? '<div class="sz">و' + p._also + ' عرض تاني لنفس المنتج</div>' : '';
-  const unitLine = p._u ? (sizeTxt(p.s) ? ' · ' : '') + 'الأوفر ' + p._u.value + ' ج/' + p._u.per : '';
+  const unitLine = (p._u && !tiny) ? (sizeTxt(p.s) ? ' · ' : '') + 'الأوفر ' + p._u.value + ' ج/' + p._u.per : '';
   return '<li><div class="resRow">' + thumb(p, 'resImg', false) + '<div class="resMain">' + '<div class="pt">' + esc(p.t) + '</div>' +
     (sizeTxt(p.s) || unitLine ? '<div class="sz">' + sizeTxt(p.s) + unitLine + '</div>' : '') +
     alsoLine +
@@ -494,9 +504,12 @@ function renderHome() {
   if (!DATA) return;
   const s = priceStats();
   $('freshChips').innerHTML =
+    // Only two counters reach the shopper. The third one (prices that need a review) is
+    // our internal bookkeeping: it told the user two thirds of the catalogue was
+    // untrustworthy, which is our problem to fix, not theirs (owner, 2026-12-17). Each
+    // price already carries its own date when it is old.
     '<div class="chip"><b>' + fmt(s.n) + '</b><span>سعر اتأكد النهاردة</span></div>' +
-    '<div class="chip"><b>' + fmt(s.r) + '</b><span>اتأكد قبل كده</span></div>' +
-    '<div class="chip"><b>' + fmt(s.old) + '</b><span>محتاج مراجعة</span></div>';
+    '<div class="chip"><b>' + fmt(s.r) + '</b><span>اتأكد قبل كده</span></div>';
 
   const shown = shelfCounts();
   $('shelfChips').innerHTML = shown.length
