@@ -160,3 +160,12 @@ nav button.on{color:#0d6e4f;font-weight:700}
 .tRow:last-child { border-bottom: 0; }
 .tName { color: #33423c; }
 .tVal { color: #1f6b4d; font-weight: 700; white-space: nowrap; }
+
+/* What got cheaper since the last measurement. The badge is the only place a
+   number is drawn as a saving, so it carries the pound sign itself. */
+.dropRow{background:#fff;border:1px solid #dfe8e3;border-radius:12px;padding:9px 11px;margin-bottom:7px}
+.dropTop{display:flex;align-items:baseline;gap:8px;justify-content:space-between}
+.dropTop b{font-size:12.5px;font-weight:600;color:#12332a;line-height:1.35}
+.dropBadge{flex:0 0 auto;font-size:12px;font-weight:700;color:#1a7f52;background:#e4f5ec;border-radius:9px;padding:2px 7px}
+.dropMeta{font-size:10px;color:#5a6b64;margin-top:4px}
+button.more{width:100%;background:#fff;border:1px solid #dfe8e3;border-radius:12px;padding:9px;font:inherit;font-size:12px;color:#12332a}

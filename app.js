@@ -506,6 +506,50 @@ function renderTextSources() {
   box.innerHTML = parts.join('');
 }
 
+// ---- What got cheaper since the last measurement ------------------------
+// "نزل السعر" is not "أرخص سعر" (owner, 2026-12-17). This section lists only the
+// offers that are lower than the price we measured for the same item at the same
+// store last time, with the difference in pounds and the date we confirmed it.
+// drops.json is built from the whole catalogue at data time, so the first screen
+// downloads one small file and never the full prices.json.
+let DROPS = null, DROPS_TRIED = false, DROPS_SHOW = 8;
+
+function dropsRow(x) {
+  const store = STORE_AR[x.st] || x.st;
+  const d = Math.round(Number(x.d) * 100) / 100;
+  const diff = (d % 1 === 0 ? fmt(d) : d.toFixed(2)) + ' ج.م';
+  return '<div class="dropRow">' +
+    '<div class="dropTop"><b>' + esc(x.t) + '</b><span class="dropBadge">−' + diff + '</span></div>' +
+    '<div class="dropMeta">' + esc(store) + ' · كان ' + fmt(x.pp) + ' ج.م · آخر تأكيد ' + dateAr(x.seen) + '</div>' +
+    '</div>';
+}
+
+async function renderDrops() {
+  const box = $('dropsBox'), sec = $('dropsSec');
+  if (!box || !sec) return;
+  if (!DROPS_TRIED) {
+    DROPS_TRIED = true;
+    try {
+      const r = await fetch('drops.json', { cache: 'no-store' });
+      if (r.ok) DROPS = await r.json();
+    } catch (e) { DROPS = null; }
+  }
+  // A section with nothing in it is worse than no section, but a shopper who was
+  // told there are deals deserves to hear it in words when there are none today.
+  if (!DROPS) { sec.classList.add('hidden'); return; }
+  const sub = $('dropsSub');
+  if (sub) sub.textContent = 'الفرق بالجنيه عن آخر قياس' + (DROPS.baseline ? ' (' + dateAr(DROPS.baseline) + ')' : '') + ' · وآخر تاريخ اتأكدنا فيه';
+  const items = (DROPS.items || []).filter((x) => x && x.seen && Number(x.d) > 0 && Number(x.p) > 0);
+  sec.classList.remove('hidden');
+  if (!items.length) { box.innerHTML = '<div class="empty">مفيش عروض جديدة من آخر قياس.</div>'; return; }
+  box.innerHTML = items.slice(0, DROPS_SHOW).map(dropsRow).join('') +
+    (items.length > DROPS_SHOW
+      ? '<button class="more" id="dropsMore">شوف الباقي (' + fmt(items.length - DROPS_SHOW) + ')</button>'
+      : '');
+  const more = $('dropsMore');
+  if (more) more.addEventListener('click', () => { DROPS_SHOW = items.length; renderDrops(); });
+}
+
 function renderHome() {
   if (!DATA) return;
   const s = priceStats();
@@ -538,6 +582,7 @@ function renderHome() {
   appendRows(HOME_PAGE);
   renderFlyers();
   renderTextSources();
+  renderDrops();
 }
 
 // A shop does not run out of shelf after six items. Rows arrive a page at a time as the
