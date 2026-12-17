@@ -125,6 +125,18 @@ fi
 for f in $DATA_FILES; do [ -f "$KEEP/$f" ] && cp "$KEEP/$f" "$f"; done
 for f in $DATA_FILES; do [ -n "$DIST" ] && [ -f "$DIST/$f" ] && cp "$DIST/$f" "$f"; done
 
+# The search index ships from the site itself, not from the release. A browser cannot
+# read a release asset: release-assets.githubusercontent.com answers 200 with no
+# Access-Control-Allow-Origin and refuses the preflight with 405, so fetch() from the
+# page is blocked. index/ holds all.json (the combined index) and dXX.json (the product
+# details for the same shards); the app finds it through data.json's assetBase.
+if [ -n "$DIST" ] && [ -f "$DIST/idx/all.json" ] && [ -d "$DIST/dat" ]; then
+  mkdir -p index
+  cp "$DIST/idx/all.json" index/
+  cp "$DIST"/dat/*.json index/
+  echo "index: $(ls index | wc -l) files, $(du -sh index | cut -f1)"
+fi
+
 git checkout -q --orphan site-new 2>/dev/null || true
 git add -A
 git commit -q -m "site $TAG" || { echo "::error::nothing to publish"; exit 1; }
@@ -146,6 +158,15 @@ verify_published() {
       return 1
     fi
   done
+  if [ -f index/all.json ]; then
+    want="$(git hash-object index/all.json)"
+    got="$(git rev-parse "FETCH_HEAD:index/all.json" 2>/dev/null || echo missing)"
+    if [ "$want" != "$got" ]; then
+      echo "::error::$SITE_BRANCH:index/all.json is not the file this run committed (committed $want, branch holds $got)"
+      return 1
+    fi
+    echo "verified: the search index is on the branch too"
+  fi
   echo "verified: $SITE_BRANCH holds this run's data files byte for byte"
   return 0
 }
