@@ -133,6 +133,10 @@ for f in $DATA_FILES; do [ -n "$DIST" ] && [ -f "$DIST/$f" ] && cp "$DIST/$f" "$
 if [ -n "$DIST" ] && [ -f "$DIST/idx/all.json" ] && [ -d "$DIST/dat" ]; then
   mkdir -p index
   cp "$DIST/idx/all.json" index/
+  # The letter index shards and their manifest: one of these is all a search needs to
+  # draw its first results on a slow phone, so they ship before the app starts using them.
+  cp "$DIST"/idx/i*.json index/ 2>/dev/null || true
+  [ -f "$DIST/idx/manifest.json" ] && cp "$DIST/idx/manifest.json" index/
   cp "$DIST"/dat/*.json index/
   echo "index: $(ls index | wc -l) files, $(du -sh index | cut -f1)"
 fi

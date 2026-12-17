@@ -58,7 +58,21 @@ function main() {
   for (const [k, arr] of shards) {
     const num = String(++n).padStart(2, '0');
     manifest[k] = num;
-    const ibody = JSON.stringify(arr);
+    // One letter shard has to be enough to draw cards on its own: the cheapest offer and
+    // the display title travel in it. Row order is the same as the details shard, so the
+    // position in this array is the position in dNN.json.
+    const rich = arr.map((row, pos) => {
+      const prod = products[row[1]];
+      let best = null;
+      for (const o of (prod && prod.o) || []) {
+        if (!(typeof o.p === 'number' && o.p > 0)) continue;
+        if (!best || o.p < best.p) best = o;
+      }
+      return [row[0], row[1], row[2],
+        best ? best.p : 0, best ? best.st : '', best ? (best.f || '') : '', best ? (best.seen || '') : '',
+        (prod && prod.t) || row[0]];
+    });
+    const ibody = JSON.stringify(rich);
     const dbody = JSON.stringify(arr.map(([, id]) => products[id]));
     fs.writeFileSync(path.join(idxDir, 'i' + num + '.json'), ibody);
     fs.writeFileSync(path.join(datDir, 'd' + num + '.json'), dbody);
