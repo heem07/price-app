@@ -159,8 +159,11 @@ jobs:
         run: |
           # A separate source that never blocks the catalog: if snapflyer fails, the
           # previous file stays and the rest of the run continues untouched.
-          node scripts/snapflyer.js || echo "snapflyer failed; keeping the previous flyer file"
-          node scripts/textsources.js || echo "text sources failed; keeping the previous file"
+          # A failure here must be visible in the run summary: on 2026-12-17 this step
+          # reported success while the flyer file stayed a day old, because the echo
+          # swallowed the exit code. A warning annotation shows up without failing the run.
+          node scripts/snapflyer.js || echo "::warning::snapflyer failed; keeping the previous flyer file"
+          node scripts/textsources.js || echo "::warning::text sources failed; keeping the previous file"
           if [ -f flyer-deals-min.json ]; then
             git config user.name "price-app bot"
             git config user.email "actions@users.noreply.github.com"
