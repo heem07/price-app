@@ -64,7 +64,22 @@ function main() {
     fs.writeFileSync(path.join(datDir, 'd' + num + '.json'), dbody);
     idxBytes += Buffer.byteLength(ibody);
     datBytes += Buffer.byteLength(dbody);
-    arr.forEach((row, pos) => allIdx.push([row[0], row[1], row[2], num, pos]));
+    arr.forEach((row, pos) => {
+      // The first screen has to draw without touching a shard, so the cheapest offer
+      // travels inside the index: price, store, freshness flag and the date it was seen.
+      // A price is only ever the one the card would show - never a computed one.
+      const prod = products[row[1]];
+      let best = null;
+      for (const o of (prod && prod.o) || []) {
+        if (!(typeof o.p === 'number' && o.p > 0)) continue;
+        if (!best || o.p < best.p) best = o;
+      }
+      // The display title travels too: the index name is normalised (lower case, no
+      // diacritics) and a card has to show the name the store published.
+      allIdx.push([row[0], row[1], row[2], num, pos,
+        best ? best.p : 0, best ? best.st : '', best ? (best.f || '') : '', best ? (best.seen || '') : '',
+        (prod && prod.t) || row[0]]);
+    });
   }
   fs.writeFileSync(path.join(idxDir, 'manifest.json'), JSON.stringify(manifest));
   fs.writeFileSync(path.join(idxDir, 'all.json'), JSON.stringify(allIdx));
