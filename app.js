@@ -810,7 +810,10 @@ function render() {
   if (VIEW === 'home') { renderHome(); return; }
   if (VIEW === 'search') {
     const qn = norm($('q').value);
-    if (qn !== LAST_QUERY) { LAST_QUERY = qn; SHOW_LIMIT = 30; }
+    // A new query must not be filtered against the previous query's matches: POOL holds
+    // only what the last search found, so it is dropped here and the index answers the
+    // new query (all.json and the shards are already in memory, so this costs nothing).
+    if (qn !== LAST_QUERY) { LAST_QUERY = qn; SHOW_LIMIT = 30; POOL = null; }
     const ul = $('results');
     // Searching or opening a shelf needs the whole catalogue, not the home pool.
     // The download happens once, then PARTIAL is false and this guard stops firing.
