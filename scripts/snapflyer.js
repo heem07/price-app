@@ -32,10 +32,31 @@ const EXCLUDE_SLUGS = new Set(['raneen', 'jumia', 'fattuta', '2b', 'sharafdg', '
 
 const today = () => new Date().toISOString().slice(0, 10);
 
+// A single 429 used to kill the whole step (2026-12-17: the workflow showed the flyer
+// step green while the file stayed a day old, because the step swallows the exit code).
+// Snapflyer throttles by IP, so back off and try again instead of giving up on the first
+// refusal. 404 is a real answer and is not retried.
+const RETRY_STATUS = new Set([429, 500, 502, 503, 504]);
 async function get(url, timeout = 30000) {
-  const res = await fetch(url, { headers: { UA, 'user-agent': UA }, signal: AbortSignal.timeout(timeout) });
-  if (!res.ok) throw new Error(url + ' HTTP ' + res.status);
-  return res.text();
+  let lastErr = null;
+  for (let attempt = 1; attempt <= 4; attempt++) {
+    let res = null;
+    try {
+      res = await fetch(url, { headers: { UA, 'user-agent': UA }, signal: AbortSignal.timeout(timeout) });
+    } catch (e) {
+      lastErr = e;
+      if (attempt === 4) throw e;
+      await sleep(attempt * 4000);
+      continue;
+    }
+    if (res.ok) return res.text();
+    lastErr = new Error(url + ' HTTP ' + res.status);
+    if (!RETRY_STATUS.has(res.status) || attempt === 4) throw lastErr;
+    const wait = attempt * 5000;
+    console.log('snapflyer ' + res.status + ' on ' + url + ' — retry ' + attempt + '/3 in ' + wait + 'ms');
+    await sleep(wait);
+  }
+  throw lastErr || new Error('unreachable');
 }
 
 // Every flyer on the city page: store slug, flyer id and the page URL.
