@@ -48,6 +48,9 @@ LIVE=""
 if git fetch --depth 1 origin "$SITE_BRANCH" --quiet 2>/dev/null; then
   git checkout -q FETCH_HEAD -- . 2>/dev/null || true
   for f in $DATA_FILES; do [ -f "$f" ] && cp "$f" "$KEEP/$f"; done
+  # The index folder is not a data file, but an app-only publish (the android build)
+  # used to wipe it and leave the app with no search index at all (2026-12-17 07:01).
+  [ -d index ] && cp -r index "$KEEP/index"
   LIVE="$(cat "$KEEP/data.json" 2>/dev/null || echo '{}')"
 fi
 
@@ -130,6 +133,11 @@ for f in $DATA_FILES; do [ -n "$DIST" ] && [ -f "$DIST/$f" ] && cp "$DIST/$f" "$
 # Access-Control-Allow-Origin and refuses the preflight with 405, so fetch() from the
 # page is blocked. index/ holds all.json (the combined index) and dXX.json (the product
 # details for the same shards); the app finds it through data.json's assetBase.
+if [ -d "$KEEP/index" ] && { [ -z "$DIST" ] || [ ! -f "$DIST/idx/all.json" ]; }; then
+  # An app-only publish keeps the index that is already live.
+  cp -r "$KEEP/index" index
+  echo "index: carried forward from the live branch ($(ls index | wc -l) files)"
+fi
 if [ -n "$DIST" ] && [ -f "$DIST/idx/all.json" ] && [ -d "$DIST/dat" ]; then
   mkdir -p index
   cp "$DIST/idx/all.json" index/
