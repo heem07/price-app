@@ -52,10 +52,22 @@ PAIRS.sort((a, b) => b[0].length - a[0].length); // longest phrase first
 const TOKEN_MAP = new Map(PAIRS.filter(([a]) => !a.includes(' ')).map(([a, en]) => [a, en]));
 const PHRASES = PAIRS.filter(([a]) => a.includes(' '));
 
+// English spelling variants of the SAME word, so two chains that spell a product
+// differently can still match. Kept deliberately tiny: only misspellings/variants of
+// one word belong here. A different word is a different product, and a wrong merge
+// is worse than a missed one (measured 2026-12-17: "Danone Greek Yogurt" vs
+// "Danone Greek Yoghurt - 170g" sat at 0.579 similarity and never merged).
+const SPELLING = {
+  yoghurt: 'yogurt', yoghurts: 'yogurt', yogurts: 'yogurt',
+  mayonaise: 'mayonnaise', mayonnase: 'mayonnaise', mayo: 'mayonnaise',
+  catsup: 'ketchup', tomatos: 'tomato', potatos: 'potato',
+  chickpeas: 'chickpea', chickpea: 'chickpea',
+};
+
 function bridge(normalized) {
   let t = ' ' + normalized + ' ';
   for (const [ar, en] of PHRASES) t = t.split(' ' + ar + ' ').join(' ' + en + ' ');
-  return t.trim().split(' ').map((w) => TOKEN_MAP.get(w) || w).join(' ');
+  return t.trim().split(' ').map((w) => SPELLING[TOKEN_MAP.get(w) || w] || TOKEN_MAP.get(w) || w).join(' ');
 }
 const GENERIC = new Set(['galaxy', 'iphone', 'airpods', 'mouse', 'keyboard', 'laptop', 'cable', 'charger', 'headphone', 'powerbank', 'poco', 'redmi', 'clear', 'fresh', 'always', 'lux', 'tide', 'fairy', ...PRODUCT_GENERIC]);
 // BRANDS = real manufacturers only (generic product words are bridged but never used to gate model matching).

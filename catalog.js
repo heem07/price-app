@@ -37,7 +37,7 @@ function saveTouched(m) {
   fs.writeFileSync(TOUCHED_FILE, JSON.stringify(m, null, 1));
 }
 // Per-run request ceiling for the stores big enough to eat a whole budget on their own.
-const STORE_CAP = { seoudi: 10, hyperone: 10 };
+const STORE_CAP = { seoudi: 10, hyperone: 10, gourmet: 10 };
 
 function coverageOf(jobs, state, complete) {
   return jobs.map(([k]) => {
@@ -290,6 +290,9 @@ async function crawlGhazawy(cursor, budget, errors) {
     ['spinneys', (c, b) => crawlMagento('https://mcprod.spinneys-egypt.com/graphql', 'https://spinneys-egypt.com/en/', c, b, errors)],
     ['seoudi', (c, b) => crawlMagento('https://mcprod.seoudisupermarket.com/graphql', 'https://seoudisupermarket.com/en/', c, b, errors)],
     ['hyperone', (c, b) => crawlMagento('https://mcprod.hyperone.com.eg/graphql', 'https://www.hyperone.com.eg/en/product/', c, b, errors)],
+    // Gourmet Egypt: Magento GraphQL, public, 8,963 products on 2026-12-17 (verified).
+    // Its search is English-only, but the full-catalogue paging below is language-free.
+    ['gourmet', (c, b) => crawlMagento('https://gourmetegypt.com/graphql', 'https://gourmetegypt.com/', c, b, errors)],
     ['awadserag', (c, b) => crawlAwad(c, b, errors)],
     ['dream2000', (c, b) => crawlShopify('https://dream2000.com', c, b, errors)],
     ['darelcomputer', (c, b) => crawlShopify('https://dar-elcomputer.com', c, b, errors)],
