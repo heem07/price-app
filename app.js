@@ -820,7 +820,10 @@ function render() {
       loadSearchPool(qn).then(render).catch(() => { ensureFull().then(() => { POOL = DATA.products; render(); }); });
       return;
     }
-    if (PARTIAL && (qn.length >= 2 || FILTER)) {
+    // POOL means the index already answered this search: without the !POOL check the
+    // app downloaded the whole 35 MB catalogue right after the index had already found
+    // the matches (measured 2026-12-17: all.json + two shards, then prices.json anyway).
+    if (PARTIAL && !POOL && (qn.length >= 2 || FILTER)) {
       ul.innerHTML = '';
       $('count').textContent = 'بنحمّل كل الأسعار عشان البحث…';
       ensureFull().then(render);
