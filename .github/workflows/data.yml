@@ -141,6 +141,17 @@ jobs:
       - name: Rebuild the search index from the merged catalogue
         if: ${{ !inputs.restamp }}
         run: node scripts/build-index.js
+      - name: Price drops since the last published measurement
+        if: ${{ !inputs.restamp }}
+        continue-on-error: true
+        run: |
+          # "نزل السعر" must compare against the bundle the app is actually serving, not
+          # the prices.json committed here: that copy sat at 2026-12-07 and produced
+          # 2,515 "drops" on 2026-12-17, which is ten days of movement, not today's
+          # offers. A missing baseline only skips this file; the run continues.
+          curl -fsSL --max-time 180 https://heem07.github.io/price-app/prices.json -o dist/old-prices.json \
+            || echo "::warning::no baseline bundle; drops.json not rebuilt"
+          node scripts/build-drops.js
       - name: Publish the data files as a release asset
         if: ${{ !inputs.restamp }}
         env:
