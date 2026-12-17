@@ -815,14 +815,11 @@ function render() {
     // A new query must not be filtered against the previous query's matches: POOL holds
     // only what the last search found, so it is dropped here and the index answers the
     // new query (all.json and the shards are already in memory, so this costs nothing).
-    // A new query cancels whatever the previous one was still loading.
-    if (qn !== LAST_QUERY) { LAST_QUERY = qn; SHOW_LIMIT = 30; POOL = null; IDX_LOADING = false; IDX_RUN++; }
+    if (qn !== LAST_QUERY) { LAST_QUERY = qn; SHOW_LIMIT = 30; POOL = null; }
     const ul = $('results');
     // Searching or opening a shelf needs the whole catalogue, not the home pool.
     // The download happens once, then PARTIAL is false and this guard stops firing.
-    // !IDX_LOADING matters: without it a query with no matches re-entered this branch on
-    // every render and the page looped forever fetching the same shards (2026-12-17).
-    if (qn.length >= 2 && !FILTER && !POOL && !IDX_LOADING && PARTIAL) {
+    if (qn.length >= 2 && !FILTER && !POOL && PARTIAL) {
       ul.innerHTML = '';
       $('count').textContent = 'بندور…';
       loadSearchPool(qn).then(render).catch(() => { ensureFull().then(() => { POOL = DATA.products; render(); }); });
@@ -860,7 +857,6 @@ function render() {
       // sit on top of them.
       setState('');
       if (total) msg = total > list.length ? 'لقينا ' + total + ' منتج، بنعرض أول ' + list.length : 'لقينا ' + total + ' منتج';
-      else if (IDX_LOADING) msg = 'بنجيب النتايج…';
       else {
         // Nothing carries every word. Before giving up, try the singular of a plural query.
         const sing = singularForm(qn);
@@ -980,9 +976,6 @@ function ensureFull() {
 // come from. Any failure falls back to the old full download, so search never goes
 // empty because the index is missing.
 let ASSET_BASE = '', IDX_ALL = null, IDX_SHARDS = new Map(), POOL = null;
-// A search is answered from the letter shards: the shard for the letters the query
-// starts with answers first, and the rest arrive in the background and widen the result.
-let IDX_MANIFEST = null, IDX_RUN = 0, IDX_LOADING = false;
 
 async function idxBase() {
  if (ASSET_BASE) return ASSET_BASE;
@@ -1031,11 +1024,11 @@ async function idxDetails(entries) {
 // (price, store, freshness flag, date, display title), so the first screen never waits
 // for a details shard. The shard is fetched only when the shopper asks for the full
 // comparison of that product.
-function rowToProduct(e, num, pos) {
-  const o = { st: e[4], p: e[3] };
-  if (e[5]) o.f = e[5];
-  if (e[6]) o.seen = e[6];
-  const p = { t: e[7] || e[0], o: [o], _shard: num, _pos: pos };
+function rowToProduct(e) {
+  const o = { st: e[6], p: e[5] };
+  if (e[7]) o.f = e[7];
+  if (e[8]) o.seen = e[8];
+  const p = { t: e[9] || e[0], o: [o], _shard: e[3], _pos: e[4] };
   const m = /^([\d.]+)(g|ml)$/.exec(String(e[2] || ''));
   if (m) {
     const q = parseFloat(m[1]);
@@ -1045,85 +1038,30 @@ function rowToProduct(e, num, pos) {
   return p;
 }
 
-async function idxManifest() {
-  if (IDX_MANIFEST) return IDX_MANIFEST;
-  const base = await idxBase();
-  const r = await fetch(base + 'manifest.json');
-  if (!r.ok) throw new Error('manifest ' + r.status);
-  IDX_MANIFEST = await r.json();
-  return IDX_MANIFEST;
-}
-
-async function idxShard(num) {
-  if (IDX_SHARDS.has(num)) return IDX_SHARDS.get(num);
-  const base = await idxBase();
-  const r = await fetch(base + 'i' + num + '.json');
-  if (!r.ok) throw new Error('shard ' + r.status);
-  const rows = await r.json();
-  IDX_SHARDS.set(num, rows);
-  return rows;
-}
-
 async function loadSearchPool(qn) {
- const myRun = ++IDX_RUN;
+ const entries = await idxAll();
  const forms = searchForms(qn);
  const typed = qn.split(' ').filter(Boolean);
- const man = await idxManifest();
- if (myRun !== IDX_RUN) return;
- const found = new Map();          // product id -> { e, rel, num, pos }
- const take = (rows, num) => {
-   rows.forEach((e, pos) => {
-     const rel = relevanceOf(e[0], forms, typed);
-     if (rel === null) return;
-     const cur = found.get(e[1]);
-     if (!cur || rel > cur.rel) found.set(e[1], { e, rel, num, pos });
-   });
- };
- const paint = () => {
-   if (myRun !== IDX_RUN) return;
-   // A product with a price always ranks above one without, whatever the name match:
-   // an unpriced row above a priced one reads like the app forgot the price.
-   const scored = [...found.values()].sort((a, b) => ((b.e[3] > 0) - (a.e[3] > 0)) || (b.rel - a.rel));
-   const products = scored.slice(0, 200).map((x) => rowToProduct(x.e, x.num, x.pos));
-   for (const p of products) {
-     p._n = norm(p.t);
-     let best = null;
-     for (const o of p.o) {
-       if (!o.up || !(o.up.value > 0)) continue;
-       if (!best || o.up.value < best.value) best = { value: o.up.value, per: o.up.per };
-     }
-     p._u = best;
-   }
-   POOL = products;
-   IDX_LOADING = false;
-   render();
- };
- // The shards for the letters the query starts with answer first: one small file on a
- // slow phone, so the first results do not wait for the whole index.
- const first = new Set();
- const lead = (qn || '').charAt(0);
- if (man[lead]) first.add(man[lead]);
- for (const t of typed) if (man[t.charAt(0)]) first.add(man[t.charAt(0)]);
- IDX_LOADING = true;
- for (const num of first) {
-   try { take(await idxShard(num), num); } catch (e) { /* a failed shard must not empty the screen */ }
-   if (myRun !== IDX_RUN) return;
+ const scored = [];
+ for (const e of entries) {
+ const rel = relevanceOf(e[0], forms, typed);
+ if (rel !== null) scored.push({ e, rel });
  }
- if (found.size) paint();
- // Everything else arrives quietly and widens the answer as it lands.
- const rest = Object.keys(man).map((k) => man[k]).filter((num) => !first.has(num));
- (async () => {
-   let done = 0;
-   for (const num of rest) {
-     if (myRun !== IDX_RUN) return;
-     try { take(await idxShard(num), num); } catch (e) { continue; }
-     if (++done % 6 === 0 && found.size) paint();
-   }
-   if (myRun !== IDX_RUN) return;
-   if (found.size) paint();
-   else { IDX_LOADING = false; render(); }
- })();
- if (!found.size) { IDX_LOADING = true; render(); }
+ scored.sort((a, b) => b.rel - a.rel);
+ const top = scored.slice(0, 200).map((x) => x.e);
+ // An older index (no price in the row) still works: those rows go through the shards.
+ const inline = top.length > 0 && top.every((e) => e.length >= 10 && e[5] > 0);
+ const products = inline ? top.map(rowToProduct) : await idxDetails(top);
+ for (const p of products) {
+ p._n = norm(p.t);
+ let best = null;
+ for (const o of p.o) {
+ if (!o.up || !(o.up.value > 0)) continue;
+ if (!best || o.up.value < best.value) best = { value: o.up.value, per: o.up.per };
+ }
+ p._u = best;
+ }
+ POOL = products;
 }
 
 $('q').addEventListener('input', render);
