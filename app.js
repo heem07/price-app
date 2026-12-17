@@ -373,7 +373,11 @@ function heroCard(x) {
     '<div class="heroTitle">' + esc(x.p.t) + '</div>' +
     '<div class="heroPrice"><b>' + fmt(x.lo) + '</b><i>ج.م</i></div>' +
     '<div class="heroSave"><em>وفر</em><strong>' + fmt(x.pounds) + '</strong> ج.م</div>' +
-    '<div class="heroStore"><span class="tag">الأرخص</span>' + esc(x.best.st) + ' ' + freshTag(x.best) + '</div>' +
+    // The cheapest store carries its price here as well: without it the saving badge
+    // above (115) sat right next to the store name and read as that store's price
+    // (owner, 2026-12-17).
+    '<div class="heroStore"><span class="tag">الأرخص</span>' + esc(x.best.st) +
+      ' <b class="heroStPrice">' + fmt(x.lo) + '</b> ج.م ' + freshTag(x.best) + '</div>' +
     '<div class="heroOther">' + esc(x.hi.st) + ' <s>' + fmt(x.high) + '</s> ج.م ' + freshTag(x.hi) + '</div>' +
     '</div></div>';
 }
