@@ -248,7 +248,9 @@ function productLi(p) {
     (bestFresh ? '' : '<div class="warnline">أرخص سعر هنا لسه متأكدش — راجعه قبل ما تعتمد عليه</div>') +
     offers +
     '<div class="row tight"><button data-save="' + esc(p.t) + '" data-best="' + best.p + '" data-store="' + esc(best.st) + '">' +
-    (isSaved ? 'محفوظ ✓' : 'احفظها') + '</button></div></div></li>';
+    (isSaved ? 'محفوظ ✓' : 'احفظها') + '</button>' +
+    (p._shard ? '<button data-cmp="' + p._shard + ':' + p._pos + '" data-t="' + esc(p.t) + '">شوف كل المتاجر</button>' : '') +
+    '</div></div></li>';
 }
 
 
@@ -924,6 +926,34 @@ document.addEventListener('click', (e) => {
   if (t.dataset && t.dataset.nofilter) { FILTER = null; render(); }
   if (t.dataset && t.dataset.more) { SHOW_LIMIT += SHOW_STEP; render(); }
   if (t.id === 'homeSearch' || (t.parentElement && t.parentElement.id === 'homeSearch')) { FILTER = null; go('search'); setTimeout(() => $('q').focus(), 0); }
+  if (t.dataset && t.dataset.cmp) {
+    // Only this product's shard is fetched, not the catalogue.
+    const parts = String(t.dataset.cmp).split(':');
+    const shard = parts[0], pos = Number(parts[1]);
+    const title = t.dataset.t;
+    t.disabled = true; t.textContent = 'بنجيب المقارنة…';
+    (async () => {
+      try {
+        let rows = IDX_SHARDS.get(shard);
+        if (!rows) {
+          const base = await idxBase();
+          const r = await fetch(base + 'd' + shard + '.json');
+          if (!r.ok) throw new Error('shard ' + r.status);
+          rows = await r.json();
+          IDX_SHARDS.set(shard, rows);
+        }
+        const full = rows[pos];
+        if (!full) throw new Error('no row');
+        full._n = norm(full.t);
+        const at = POOL ? POOL.findIndex((x) => x.t === title) : -1;
+        if (at >= 0) { POOL[at] = full; render(); return; }
+        throw new Error('gone');
+      } catch (err) {
+        t.disabled = false; t.textContent = 'شوف كل المتاجر';
+        toast('مقدرناش نجيب المقارنة، جرب تاني');
+      }
+    })();
+  }
 });
 
 // One download at a time. The first keystroke used to start its own 35 MB fetch, and
@@ -990,6 +1020,24 @@ async function idxDetails(entries) {
  return out;
 }
 
+// One index row is enough to draw a card: the cheapest offer travels inside all.json
+// (price, store, freshness flag, date, display title), so the first screen never waits
+// for a details shard. The shard is fetched only when the shopper asks for the full
+// comparison of that product.
+function rowToProduct(e) {
+  const o = { st: e[6], p: e[5] };
+  if (e[7]) o.f = e[7];
+  if (e[8]) o.seen = e[8];
+  const p = { t: e[9] || e[0], o: [o], _shard: e[3], _pos: e[4] };
+  const m = /^([\d.]+)(g|ml)$/.exec(String(e[2] || ''));
+  if (m) {
+    const q = parseFloat(m[1]);
+    if (q > 0) p.s = { qty: q, base: m[2] };
+  }
+  p._n = e[0];
+  return p;
+}
+
 async function loadSearchPool(qn) {
  const entries = await idxAll();
  const forms = searchForms(qn);
@@ -1000,7 +1048,10 @@ async function loadSearchPool(qn) {
  if (rel !== null) scored.push({ e, rel });
  }
  scored.sort((a, b) => b.rel - a.rel);
- const products = await idxDetails(scored.slice(0, 200).map((x) => x.e));
+ const top = scored.slice(0, 200).map((x) => x.e);
+ // An older index (no price in the row) still works: those rows go through the shards.
+ const inline = top.length > 0 && top.every((e) => e.length >= 10 && e[5] > 0);
+ const products = inline ? top.map(rowToProduct) : await idxDetails(top);
  for (const p of products) {
  p._n = norm(p.t);
  let best = null;
