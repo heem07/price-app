@@ -138,6 +138,9 @@ jobs:
       - name: Merge with the catalog the app already has
         if: ${{ !inputs.restamp }}
         run: node scripts/merge-data.js
+      - name: Rebuild the search index from the merged catalogue
+        if: ${{ !inputs.restamp }}
+        run: node scripts/build-index.js
       - name: Publish the data files as a release asset
         if: ${{ !inputs.restamp }}
         env:
@@ -176,6 +179,9 @@ jobs:
               dataVersion: v.built,
               count: v.count,
               pricesUrl: 'https://github.com/heem07/price-app/releases/download/' + process.env.TAG + '/prices.json',
+              // The search index is served by the site itself; a release asset cannot be
+              // fetched from the page (no CORS header on release-assets.githubusercontent.com).
+              assetBase: 'index/',
               built: new Date().toISOString()
             };
             fs.writeFileSync('dist/data.json', JSON.stringify(out));
