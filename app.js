@@ -815,11 +815,14 @@ function render() {
     // A new query must not be filtered against the previous query's matches: POOL holds
     // only what the last search found, so it is dropped here and the index answers the
     // new query (all.json and the shards are already in memory, so this costs nothing).
-    if (qn !== LAST_QUERY) { LAST_QUERY = qn; SHOW_LIMIT = 30; POOL = null; }
+    // A new query cancels whatever the previous one was still loading.
+    if (qn !== LAST_QUERY) { LAST_QUERY = qn; SHOW_LIMIT = 30; POOL = null; IDX_LOADING = false; IDX_RUN++; }
     const ul = $('results');
     // Searching or opening a shelf needs the whole catalogue, not the home pool.
     // The download happens once, then PARTIAL is false and this guard stops firing.
-    if (qn.length >= 2 && !FILTER && !POOL && PARTIAL) {
+    // !IDX_LOADING matters: without it a query with no matches re-entered this branch on
+    // every render and the page looped forever fetching the same shards (2026-12-17).
+    if (qn.length >= 2 && !FILTER && !POOL && !IDX_LOADING && PARTIAL) {
       ul.innerHTML = '';
       $('count').textContent = 'بندور…';
       loadSearchPool(qn).then(render).catch(() => { ensureFull().then(() => { POOL = DATA.products; render(); }); });
