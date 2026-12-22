@@ -15,6 +15,11 @@
 
 const fs = require('fs');
 const path = require('path');
+// Which home-screen shelf a product belongs to, decided in one place. The bundle carries
+// the shelf id on every product (`c`) and the shelf list in version.json, because the
+// app filters its catalogue by it: a product with no `c` exists but can never be reached
+// from a shelf, and the home screen counts only what it can reach.
+const { SHELVES, shelfForOffers } = require('./shelves');
 
 const ROOT = __dirname;
 const DIST = path.join(ROOT, 'dist');
@@ -82,6 +87,7 @@ function build() {
   const products = canon.products.map((p) => ({
     t: p.title,
     s: p.size || null,
+    c: shelfForOffers(p.offers),
     // One picture per product: the first store offer that carries one. The crawlers have
     // always captured it; this line is what was missing between the crawl and the app.
     i: ((p.offers || []).map((o) => o.img).filter(Boolean)[0]) || null,
@@ -129,11 +135,15 @@ function build() {
   // the per-offer seen/snap says when each price was last actually checked.
   const syncedAt = new Date().toISOString();
   const freshness = summarizeFreshness(products, syncedAt.slice(0, 10));
+  // Counted over the products actually in the bundle, never assumed from the run.
+  const shelves = {};
+  for (const sh of SHELVES) shelves[sh.id] = 0;
+  for (const p of products) if (p.c) shelves[p.c] = (shelves[p.c] || 0) + 1;
 
   fs.mkdirSync(DIST, { recursive: true });
-  const prices = { schema: SCHEMA, built, verified, syncedAt, count: products.length, freshness, products };
+  const prices = { schema: SCHEMA, built, verified, syncedAt, count: products.length, freshness, shelves, shelfList: SHELVES, products };
   fs.writeFileSync(path.join(DIST, 'prices.json'), JSON.stringify(prices));
-  fs.writeFileSync(path.join(DIST, 'version.json'), JSON.stringify({ schema: SCHEMA, built, verified, syncedAt, count: products.length, freshness }));
+  fs.writeFileSync(path.join(DIST, 'version.json'), JSON.stringify({ schema: SCHEMA, built, verified, syncedAt, count: products.length, freshness, shelves, shelfList: SHELVES }));
 
   // ---- small search index -------------------------------------------------
   // The phone used to download the whole prices.json (tens of MB) just to search it.

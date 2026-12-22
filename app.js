@@ -256,8 +256,8 @@ function productLi(p) {
 
 // The six shelves. Labels come from the data (shelves.js -> bundle), so a label change
 // happens in one place; the fallback only covers an older bundle.
-const SHELF_FALLBACK = [{id:'sm',ar:'سوبر ماركت'},{id:'el',ar:'إلكترونيات'},{id:'ph',ar:'صيدلية · شعر وطفل'},
-  {id:'pc',ar:'عناية شخصية'},{id:'fv',ar:'فاكهة وخضار'},{id:'cl',ar:'منظفات'}];
+const SHELF_FALLBACK = [{id:'sm',ar:'سوبر ماركت'},{id:'el',ar:'إلكترونيات'},{id:'am',ar:'أمازون'},
+  {id:'ph',ar:'صيدلية · شعر وطفل'},{id:'pc',ar:'عناية شخصية'},{id:'fv',ar:'فاكهة وخضار'},{id:'cl',ar:'منظفات'}];
 const shelfList = () => (DATA && DATA.shelfList && DATA.shelfList.length) ? DATA.shelfList : SHELF_FALLBACK;
 const shelfLabel = (id) => (shelfList().find((x) => x.id === id) || {}).ar || id;
 
@@ -391,6 +391,9 @@ const HOME_SHELVES = [
   { id: 'sm', label: 'سوبر ماركت', ids: ['sm', 'cl', 'pc'] },
   { id: 'el', label: 'إلكترونيات', ids: ['el'] },
   { id: 'ph', label: 'صيدلية · شعر وطفل', ids: ['ph'] },
+  // Amazon's own shelf (owner's decision 2026-12-22): a marketplace, kept out of the
+  // shelves above so its catalogue never inflates the grocery and electronics counts.
+  { id: 'am', label: 'أمازون', ids: ['am'] },
 ];
 
 function shelfCounts() {

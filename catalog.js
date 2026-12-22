@@ -276,10 +276,68 @@ async function crawlGhazawy(cursor, budget, errors) {
   return { found, used };
 }
 
+// ---------- Amazon (marketplace, search-driven) ----------
+// Amazon publishes no catalogue to walk: /s?k=<query> is the only public surface, about
+// 20 items a page, and its pages carry no category we can trust (verified 2026-11-25).
+// So this source is walked query by query over the list below — the staples the app is
+// asked for most, then the common electronics — and its rows accumulate in
+// products-db/amazon.json keyed by ASIN. Nothing here decides a shelf: that is
+// shelves.js, which keeps Amazon on its own shelf.
+const AMAZON_QUERIES = [
+  // supermarket staples
+  'زيت', 'زيت عباد الشمس', 'أرز', 'سكر', 'مكرونة', 'شاي', 'قهوة', 'نسكافيه', 'لبن', 'حليب',
+  'جبنة', 'زبدة', 'عسل', 'تونة', 'صلصة', 'دقيق', 'ملح', 'مياه معدنية', 'عصير',
+  'شامبو', 'صابون', 'معجون أسنان', 'مسحوق غسيل', 'مناديل', 'حفاضات', 'فوط صحية',
+  'سيريلاك', 'حليب أطفال', 'بطاريات', 'أكياس قمامة',
+  // electronics and home
+  'لابتوب', 'موبايل سامسونج', 'شاشة', 'سماعة بلوتوث', 'ماوس', 'كيبورد', 'راوتر',
+  'مكواة', 'خلاط', 'ميكروويف', 'غلاية', 'مكنسة', 'تلفزيون', 'حلة ضغط',
+];
+// Its own budget, in queries, never taken from the shared REQUEST_BUDGET above: Amazon
+// is the source most likely to block, and a block must not starve the stores that can
+// finish a full pass. The cursor keeps its place, so a full pass over the list is just
+// several runs.
+const AMAZON_REQUESTS = 12;    // queries per run; a full pass over the list is ~4 runs
+const AMAZON_POLITE_MS = 2500; // slower than the rest: Amazon throttles a fast client
+
+async function crawlAmazon(cursor, budget, errors) {
+  const found = [];
+  let used = 0;
+  let adapter;
+  try { adapter = require('./adapters/amazon'); }
+  catch (e) { errors.push('adapter load: ' + e.message); return { found, used }; }
+  if (!Number.isInteger(cursor.q) || cursor.q < 0 || cursor.q >= AMAZON_QUERIES.length) cursor.q = 0;
+  while (used < budget) {
+    const query = AMAZON_QUERIES[cursor.q];
+    let items = [];
+    let failure = null;
+    try { items = await adapter.search(query); }
+    catch (e) {
+      failure = e;
+      errors.push(`amazon/search: "${query}": ${e.message}`);
+    }
+    used++;
+    for (const it of items) {
+      const asin = String(it.url || '').split('/dp/')[1];
+      if (!asin || !(it.price > 0)) continue;
+      found.push({ id: asin, title: it.title, price: it.price, oldPrice: null, url: it.url, image: it.image, cat: it.category || null });
+    }
+    // The cursor moves on even after a failure, so a query Amazon will not answer is
+    // skipped until the list comes round to it again, not retried on every run.
+    cursor.q = (cursor.q + 1) % AMAZON_QUERIES.length;
+    // A captcha or a rate limit ends this run: asking again is what gets us blocked.
+    if (failure && /captcha|HTTP (429|503)/i.test(String(failure.message))) break;
+    if (used < budget) await sleep(AMAZON_POLITE_MS);
+  }
+  return { found, used };
+}
+
 (async () => {
   const only = process.argv[2];
   if (only === '--reset') { saveState({}); console.log('state reset'); return; }
   const errors = [];
+  // Amazon's failures are its own: they must not mark the whole catalog run failed.
+  const amazonErrors = [];
   const state = loadState();
   const complete = loadComplete();
   // A single-store invocation is a dedicated pass: it gets STORE_GRANT requests
@@ -368,6 +426,28 @@ async function crawlGhazawy(cursor, budget, errors) {
     } catch {}
   }
   status.record('catalog', { ok: errors.length === 0, errors, detail: pending.length ? 'pending: ' + pending.join(', ') : 'all complete' });
+
+  // Amazon runs as its own invocation (the data workflow's dedicated step), never inside
+  // the shared rotation: the rotation calls catalog.js up to 30 times per data run, and
+  // twelve Amazon queries on every one of those calls would be a hammer, not a crawl.
+  if (only === 'amazon' || process.env.AMAZON === '1') {
+    const amazonCursor = state.amazon || { q: 0 };
+    const amazonBudget = parseInt(process.env.AMAZON_GRANT || '', 10) || AMAZON_REQUESTS;
+    const { found, used } = await crawlAmazon(amazonCursor, amazonBudget, amazonErrors);
+    state.amazon = amazonCursor;
+    touched.amazon = new Date().toISOString();
+    saveTouched(touched);
+    saveState(state);
+    const { total, fresh } = upsert('amazon', found);
+    status.recordSource('amazon', total);
+    status.record('amazon', {
+      ok: used > 0 && amazonErrors.length === 0,
+      errors: amazonErrors,
+      detail: `${found.length} offers this run, next query: ${AMAZON_QUERIES[amazonCursor.q]}`,
+    });
+    console.log(`amazon: +${found.length} offers this run (db ${total}, ${fresh} new), ${used} queries, resumes at "${AMAZON_QUERIES[amazonCursor.q]}"`);
+    if (amazonErrors.length) console.log('amazon errors: ' + amazonErrors.join(' | '));
+  }
   // Rebuild the canonical product layer whenever the catalog moved.
   if (pending.length === 0) {
     try {

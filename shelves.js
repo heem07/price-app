@@ -1,11 +1,16 @@
 // shelves.js — one place that decides which home-screen shelf a listing belongs to.
 // The store decides first (a store's catalog is mostly one shelf); the store's own
-// category names then refine it. Nothing here guesses from a product title.
+// category names then refine it. Nothing here guesses a shelf from a product title.
 //
 // Shelf ids are the app's own; the Arabic labels are what the home screen shows.
 const SHELVES = [
   { id: 'sm', ar: 'سوبر ماركت' },
   { id: 'el', ar: 'إلكترونيات' },
+  // Amazon is a marketplace: it sells from every shelf at once, so it gets a shelf of its
+  // own instead of being poured into سوبر ماركت and إلكترونيات. Owner's decision
+  // 2026-12-22: an Amazon item is classified by its title, because Amazon search pages
+  // carry no category we can trust. The title decides what the item is, not where it sits.
+  { id: 'am', ar: 'أمازون' },
   // Hidden by the app while it has nothing in it. When it fills, the label says what
   // it actually holds (the Gardenia pilot's hair care and baby lines), never "medicines".
   { id: 'ph', ar: 'صيدلية · شعر وطفل' },
@@ -13,6 +18,11 @@ const SHELVES = [
   { id: 'fv', ar: 'فاكهة وخضار' },
   { id: 'cl', ar: 'منظفات' },
 ];
+
+// A store that is a marketplace rather than a shop. It never decides a product's shelf
+// on its own: something Amazon and Spinneys both sell is a سوبر ماركت product that
+// happens to have an Amazon price, not an Amazon product.
+const MARKETPLACE = new Set(['amazon']);
 
 const STORE_SHELF = {
   // grocery and supermarkets
@@ -26,6 +36,8 @@ const STORE_SHELF = {
   elghazawy: 'el',
   // pharmacies
   gardenia: 'ph', elsaeed: 'ph',
+  // marketplace: its own shelf
+  amazon: 'am',
 };
 
 // Most specific first: a listing the store files under fruit, cleaning or personal
@@ -39,9 +51,10 @@ const RULES = [
 
 function shelfFor(store, cats) {
   const base = STORE_SHELF[store] || 'sm';
-  // A pharmacy shelf holds exactly what the pilot covers and is never split into the
-  // other shelves: its hair-care lines stay here rather than moving to personal care.
-  if (base === 'ph') return 'ph';
+  // A shelf that holds one kind of shop is never split by that shop's own category
+  // names: the pharmacy pilot's hair-care lines stay in the pharmacy shelf, and Amazon
+  // stays Amazon whatever the item is.
+  if (base === 'ph' || MARKETPLACE.has(store)) return base;
   const list = Array.isArray(cats) ? cats : (cats ? [cats] : []);
   for (const [id, re] of RULES) {
     for (const c of list) if (re.test(String(c || ''))) return id;
@@ -49,9 +62,26 @@ function shelfFor(store, cats) {
   return base;
 }
 
+// A product can be sold by several stores and the bundle only knows the product. The
+// first store that has a shelf of its own decides it; a product only a marketplace
+// carries falls back to the marketplace's own shelf.
+function shelfForOffers(offers) {
+  const list = Array.isArray(offers) ? offers : [];
+  for (const o of list) {
+    const store = o && o.store;
+    if (!store || MARKETPLACE.has(store)) continue;
+    return shelfFor(store, o.cat);
+  }
+  for (const o of list) {
+    const store = o && o.store;
+    if (store && MARKETPLACE.has(store)) return STORE_SHELF[store];
+  }
+  return 'sm';
+}
+
 // How long a price in this shelf stays trustworthy. Electronics and pharmacy move
 // slower than groceries; a grocery price older than two days is a "check it".
 const TTL_DAYS = { el: 3, ph: 7 };
 function ttlForShelf(shelf) { return TTL_DAYS[shelf] || 2; }
 
-module.exports = { SHELVES, STORE_SHELF, shelfFor, ttlForShelf, TTL_DAYS };
+module.exports = { SHELVES, STORE_SHELF, MARKETPLACE, shelfFor, shelfForOffers, ttlForShelf, TTL_DAYS };
