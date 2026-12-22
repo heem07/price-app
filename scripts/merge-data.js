@@ -7,6 +7,10 @@
 // date of the run it merely survived. Catalog sync time (syncedAt) is a separate
 // fact from price freshness (per-offer seen / snap).
 const fs = require('fs');
+// A carried product comes from an older bundle and may predate the shelf field. Its shelf
+// is still knowable from the stores that sell it, so it is filled here rather than left
+// unreachable from every shelf until the crawl happens to reach it again.
+const { shelfForOffers } = require('../shelves');
 
 function summarize(products, today) {
   let newest = null, oldest = null, withDate = 0, withoutDate = 0, todayCount = 0;
@@ -43,7 +47,12 @@ function mergeData(fresh, old, opts) {
   const shelves = {};
   for (const sh of shelfList) shelves[sh.id] = 0;
   let shelved = 0;
+  let backfilled = 0;
   for (const p of products) {
+    if (!p.c) {
+      p.c = shelfForOffers((p.o || []).map((o) => ({ store: o.st })));
+      if (p.c) backfilled++;
+    }
     if (!p.c) continue;
     shelves[p.c] = (shelves[p.c] || 0) + 1;
     shelved++;
@@ -59,7 +68,7 @@ function mergeData(fresh, old, opts) {
     shelfList,
     products,
   };
-  return { out, carried, crawled: (fresh.products || []).length, shelved };
+  return { out, carried, crawled: (fresh.products || []).length, shelved, backfilled };
 }
 
 function main() {
@@ -72,7 +81,7 @@ function main() {
   } catch (e) {
     console.log('no previous prices.json, publishing the crawl as it is');
   }
-  const { out, carried, crawled, shelved } = mergeData(fresh, old);
+  const { out, carried, crawled, shelved, backfilled } = mergeData(fresh, old);
   fs.writeFileSync(NEW, JSON.stringify(out));
   fs.writeFileSync(
     'dist/version.json',
@@ -87,7 +96,7 @@ function main() {
       shelfList: out.shelfList,
     })
   );
-  console.log('merged: crawl=' + crawled + ' carried=' + carried + ' total=' + out.count + ' shelved=' + shelved);
+  console.log('merged: crawl=' + crawled + ' carried=' + carried + ' total=' + out.count + ' shelved=' + shelved + ' (backfilled ' + backfilled + ')');
   console.log('shelves: ' + JSON.stringify(out.shelves));
   console.log('freshness: ' + JSON.stringify(out.freshness));
 }
