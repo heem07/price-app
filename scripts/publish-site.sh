@@ -110,7 +110,16 @@ if [ -n "$DIST" ] && [ -f "$DIST/prices.json" ]; then
     const d = JSON.parse(fs.readFileSync(process.argv[1], "utf8"));
     const HOME = ["sm", "cl", "pc", "fv"];
     const lowOf = (p) => { let lo = null; for (const o of p.o || []) if (typeof o.p === "number" && (lo === null || o.p < lo)) lo = o.p; return lo; };
-    const pool = d.products.filter((p) => HOME.includes(p.c) && (p.o || []).length >= 2 && lowOf(p) !== null && lowOf(p) <= 500);
+    const highOf = (p) => { let hi = null; for (const o of p.o || []) if (typeof o.p === "number" && (hi === null || o.p > hi)) hi = o.p; return hi; };
+    const saveOf = (p) => { const lo = lowOf(p), hi = highOf(p); return (lo !== null && hi !== null && hi > lo) ? hi - lo : 0; };
+    // The first screen is what the phone downloads before it can show anything, so it
+    // stays small: the comparison pool is capped to the biggest verified savings, the
+    // same way the single-store list is capped below. Everything else is still reachable
+    // through search and the shelves, which read the full catalogue.
+    const pool = d.products
+      .filter((p) => HOME.includes(p.c) && (p.o || []).length >= 2 && lowOf(p) !== null && lowOf(p) <= 500)
+      .sort((a, b) => saveOf(b) - saveOf(a))
+      .slice(0, 1200);
     const singles = d.products.filter((p) => HOME.includes(p.c) && (p.o || []).length === 1 && p.i).slice(0, 900);
     const stats = { n: 0, r: 0, old: 0 };
     for (const p of d.products) for (const x of p.o || []) { if (x.f === "n") stats.n++; else if (x.f === "r") stats.r++; else stats.old++; }
