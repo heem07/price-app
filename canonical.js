@@ -142,13 +142,22 @@ function brandKeys(norm) {
 // bottle and a 2-pack are different products with different prices, and the size block
 // cannot see the difference when both titles carry the same litre size.
 function packCount(norm) {
-  const s = ' ' + norm + ' ';
+  // Arabic-Indic digits (٤) are how a phone-typed or Arabic-UI feed writes a pack count.
+  const s = ' ' + String(norm || '').replace(/[\u0660-\u0669]/g, (d) => String(d.charCodeAt(0) - 0x0660)) + ' ';
   let n = 1;
   const take = (m) => { const v = parseInt(m, 10); if (v >= 2 && v <= 24) n = Math.max(n, v); };
   for (const m of s.matchAll(/(\d+)\s*[x×*]/g)) take(m[1]);
   for (const m of s.matchAll(/[x×*]\s*(\d+)/g)) take(m[1]);
   for (const m of s.matchAll(/(?:عرض|عدد|باكيت|باكت|علبه|علبة)\s*(\d+)/g)) take(m[1]);
-  for (const m of s.matchAll(/(\d+)\s*(?:حبه|حبة|قطعه|قطعة|عبوه|عبوة)/g)) take(m[1]);
+  for (const m of s.matchAll(/(\d+)\s*(?:حبه|حبة|حبات|قطعه|قطعة|قطع|عبوه|عبوة|عبوات)/g)) take(m[1]);
+  // English and catalogue-style pack phrasing. Egyptian feeds write a four-bar pack as
+  // "4 Pieces", "pack of 4", "4 pcs" or "4-pack" far more often than "4 x 115 g", and the
+  // size block cannot see the difference when both rows carry the same 115 g bar. Without
+  // these, one bar (40 EGP) and a four-pack (157 EGP) merged into one card and the card
+  // read as a 117-pound saving.
+  for (const m of s.matchAll(/(?:pack\s*of|pack)\s*(\d+)/g)) take(m[1]);
+  for (const m of s.matchAll(/(\d+)\s*(?:pieces?|pcs?|pk)\b/g)) take(m[1]);
+  for (const m of s.matchAll(/(\d+)\s*-\s*pack\b/g)) take(m[1]);
   if (/\b(?:توين|دوبل)\s*باك|\b(?:twin|double)\s*pack/.test(s)) take(2);
   if (/\b(?:تريبل|تربل)\s*باك|\btriple\s*pack/.test(s)) take(3);
   return n;

@@ -4,7 +4,19 @@ const norm = (s) => (s || '').toLowerCase()
   .replace(/[ً-ْٰ]/g, '').replace(/[أإآٱ]/g, 'ا')
   .replace(/ة/g, 'ه').replace(/ى/g, 'ي').replace(/\s+/g, ' ').trim();
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const fmt = (n) => (n == null ? '' : Number(n).toLocaleString('en-US', {maximumFractionDigits: 0}));
+// Money as the store shows it: piastres when the price has them (49.75, 0.25), whole
+// pounds when it does not (54, never "54.00"). Rounding to the pound invented a price the
+// store never asked for (DAN OFF 250 ml at Gardenia: 49.75 read as 50, and anything under
+// half a pound read as zero).
+const fmt = (n) => {
+  if (n == null || n === '') return '';
+  const v = Number(n);
+  if (!isFinite(v)) return '';
+  const hasPiastres = Math.abs(v - Math.round(v)) >= 0.005;
+  return v.toLocaleString('en-US', hasPiastres
+    ? { minimumFractionDigits: 2, maximumFractionDigits: 2 }
+    : { maximumFractionDigits: 0 });
+};
 const sizeTxt = (s) => {
   if (!s || !s.qty) return '';
   const b = s.base;
@@ -31,6 +43,9 @@ let DATA = null, VIEW = 'home', FILTER = null, PARTIAL = false;
 // How many search results are on screen. It grows by a page per tap and resets when the
 // query changes, so a broad word like «زيت» (2,400 products) is reachable, not capped.
 let SHOW_LIMIT = 30;
+// How many products the index matched. The index loads at most 200 rows, but the count
+// shown to the shopper is what actually matched, not the size of the download.
+let POOL_TOTAL = 0;
 const SHOW_STEP = 30;
 let LAST_QUERY = '';
 let saved = LS.get('saved', []);      // [{t, best, store}]
@@ -42,7 +57,7 @@ let notes = LS.get('notes', []);      // [{ts, text, product}]
 const STORE_AR = {amazon:'أمازون', elghazawy:'الغزاوي', spinneys:'سبينس', seoudi:'سعودي', hyperone:'هايبر وان',
   kimostore:'كيمو ستور', dream2000:'دريم 2000', compumarts:'كمبيو مارتس', gardenia:'جاردينيا',
   awadserag:'عوض سراج', tradeline:'ترايدلاين', darelcomputer:'دار الكمبيوتر', smartkoshk:'سمارت كوشك',
-  zoka:'ذكاء', siam:'سيام', prifix:'بريفيكس'};
+  zoka:'زوكا', siam:'سيام', prifix:'بريفيكس'};
 const TRACKED = ['amazon'];                 // tracked stores the catalog may carry no prices from
 const storeAr = (id) => STORE_AR[id] || id;
 let STORE_LAST = {};                        // st -> newest seen date present in the bundle
@@ -71,6 +86,7 @@ async function loadData(force, full) {
   STORE_LAST = {};
   HAS_DATES = false;
   for (const p of DATA.products) {
+    p.o = (p.o || []).slice().sort(offerOrder);
     p._n = norm(p.t);
     for (const o of p.o) if (o.seen) {
       HAS_DATES = true;
@@ -114,6 +130,21 @@ const ago = (d) => (d <= 0 ? 'النهاردة' : d === 1 ? 'امبارح' : d =
 
 // A price is only shown as trusted when it was checked recently. The state comes
 // from the data ('n' today, 'r' recent, 'o' stale, 'u' no date), never guessed here.
+// The order a card shows its offers in: a price confirmed today first, the recent ones
+// after it, the stale ones after those, and a sold-out row last whatever it costs. Within
+// a group the cheaper price comes first. The bundle arrives sorted this way, but the app
+// must not depend on it: an older bundle, a shard row or a re-fetched product can be in
+// any order, and a stale price at the top of a card reads as today's price.
+const OFFER_RANK = { n: 0, r: 1, o: 2, u: 2 };
+function offerOrder(a, b) {
+  const oa = a.out ? 1 : 0, ob = b.out ? 1 : 0;
+  if (oa !== ob) return oa - ob;
+  const fa = OFFER_RANK[a.f] === undefined ? 3 : OFFER_RANK[a.f];
+  const fb = OFFER_RANK[b.f] === undefined ? 3 : OFFER_RANK[b.f];
+  if (fa !== fb) return fa - fb;
+  return (a.p || 0) - (b.p || 0);
+}
+
 function freshTag(o) {
   // A bundle built before check dates existed cannot say a price is unavailable today;
   // it can only say "review it", which is the honest label.
@@ -229,7 +260,7 @@ function productLi(p) {
     // Seoudi prices come from the site's default store view, not from a chosen branch:
     // the number can differ by district, so the row says which price this is.
     (o.st === 'seoudi' ? ' <span class="branch">سعر الموقع الأساسي</span>' : '') + '</span>' +
-    '<span><span class="price">' + fmt(o.p) + ' ج</span>' +
+    '<span><span class="price">' + fmt(o.p) + ' ج</span> ' +
     (o.up && !tiny ? ' <span class="unit">' + o.up.value + ' ج/' + esc(o.up.per) + '</span>' : '') +
     (o.wz ? ' <span class="wz">الدستة ' + fmt(o.wz) + ' ج</span>' : '') +
     (o.out ? ' <span class="ft ft-x">خلص</span>' : '') +
@@ -303,9 +334,11 @@ function cmpPairs() {
     // a supermarket saving and it would own the hero every single day.
     if (Math.round(best.p) > 500) continue;
     if (save < 0.05 || save > 0.35) continue;
-    const lo = Math.round(best.p), high = Math.round(hi.p);
-    const pounds = high - lo;                       // what the shopper actually keeps
-    if (pounds < 1) continue;                       // a rounding difference is not a saving
+    // The saving is the difference between the two numbers the card shows, not between
+    // rounded ones: 49.75 against 51.25 is 1.50 kept, and 49.75 against 50.25 is 0.50.
+    const lo = best.p, high = hi.p;
+    const pounds = Math.round((high - lo) * 100) / 100;   // what the shopper actually keeps
+    if (pounds < 0.5) continue;                            // a rounding difference is not a saving
     out.push({ p, best, hi, save, lo, high, pounds, key: norm(p.t).split(' ').slice(0, 3).join(' ') });
   }
   out.sort((a, b) => b.pounds - a.pounds);
@@ -541,7 +574,11 @@ async function renderDrops() {
   // told there are deals deserves to hear it in words when there are none today.
   if (!DROPS) { sec.classList.add('hidden'); return; }
   const sub = $('dropsSub');
-  if (sub) sub.textContent = 'الفرق بالجنيه عن آخر قياس' + (DROPS.baseline ? ' (' + dateAr(DROPS.baseline) + ')' : '') + ' · وآخر تاريخ اتأكدنا فيه';
+  // One sentence that says what the number is and when it was measured. The old line put
+  // a missing date in brackets and then repeated itself ("(مش معروف) · وآخر تاريخ...").
+  if (sub) sub.textContent = DROPS.baseline
+    ? 'الفرق بالجنيه عن آخر قياس يوم ' + dateAr(DROPS.baseline)
+    : 'الفرق بالجنيه عن آخر قياس عندنا';
   const items = (DROPS.items || []).filter((x) => x && x.seen && Number(x.d) > 0 && Number(x.p) > 0);
   sec.classList.remove('hidden');
   if (!items.length) { box.innerHTML = '<div class="empty">مفيش عروض جديدة من آخر قياس.</div>'; return; }
@@ -863,26 +900,34 @@ function render() {
     // A new query must not be filtered against the previous query's matches: POOL holds
     // only what the last search found, so it is dropped here and the index answers the
     // new query (all.json and the shards are already in memory, so this costs nothing).
-    if (qn !== LAST_QUERY) { LAST_QUERY = qn; SHOW_LIMIT = 30; POOL = null; }
+    if (qn !== LAST_QUERY) { LAST_QUERY = qn; SHOW_LIMIT = 30; POOL = null; POOL_TOTAL = 0; }
     const ul = $('results');
-    // Searching or opening a shelf needs the whole catalogue, not the home pool.
-    // The download happens once, then PARTIAL is false and this guard stops firing.
-    if (qn.length >= 2 && !FILTER && !POOL && PARTIAL) {
+    // A search is never answered from the home pool. home.json carries about a thousand
+    // products for the first screen; searching it found 198 matches for «زيت» where the
+    // catalogue has 2,278, and a shopper who searches on the first launch and sees almost
+    // nothing closes the app (measured 2026-12-22). Until the index has answered, the
+    // screen says it is looking; a wrong count is worse than a wait.
+    if (PARTIAL && !POOL) {
       ul.innerHTML = '';
-      $('count').textContent = 'بندور…';
-      loadSearchPool(qn).then(render).catch(() => { ensureFull().then(() => { POOL = DATA.products; render(); }); });
+      $('count').textContent = 'بندوّر…';
+      if (qn.length >= 2) {
+        // The index answers from all.json and a shard: a couple of megabytes, not 39.
+        loadSearchPool(qn).then(render).catch(() => { ensureFull().then(() => { POOL = DATA.products; render(); }); });
+      } else if (FILTER) {
+        // Opening a shelf still needs the whole catalogue: it has no query to ask the index.
+        $('count').textContent = 'بنحمّل كل الأسعار عشان القسم…';
+        ensureFull().then(render);
+      } else {
+        $('count').textContent = '';
+      }
       return;
     }
-    // POOL means the index already answered this search: without the !POOL check the
-    // app downloaded the whole 35 MB catalogue right after the index had already found
-    // the matches (measured 2026-12-17: all.json + two shards, then prices.json anyway).
-    if (PARTIAL && !POOL && (qn.length >= 2 || FILTER)) {
+    if (qn.length < 2 && !FILTER) {
       ul.innerHTML = '';
-      $('count').textContent = 'بنحمّل كل الأسعار عشان البحث…';
-      ensureFull().then(render);
+      // Nothing typed is not a failure; spaces only is someone who typed and hit space.
+      $('count').textContent = $('q').value.trim() ? 'اكتب اسم المنتج اللي بتدور عليه' : '';
       return;
     }
-    if (qn.length < 2 && !FILTER) { ul.innerHTML = ''; $('count').textContent = ''; return; }
     const FILTER_IDS = { sm: ['sm', 'cl', 'pc'] };   // merged shelves filter as one
     const ids = FILTER ? (FILTER_IDS[FILTER] || [FILTER]) : null;
     const pool = ids ? DATA.products.filter((p) => ids.includes(p.c)) : (POOL || DATA.products);
@@ -897,14 +942,16 @@ function render() {
         if (rel !== null) all.push({ p, rel });
       }
       all.sort((a, b) => (b.rel - a.rel) || unitCmp(a, b) || byCheap(a.p, b.p));
-      total = all.length;
       const collapsed = collapseDuplicates(all).filter((x) => !(x.p.o || []).every((o) => o.out));
-      total = collapsed.length;
+      // The index matched POOL_TOTAL names; only its top 200 rows are downloaded, so the
+      // count the shopper sees is what matched in the catalogue, not what fits in the
+      // download. Reporting the download size made «زيت» read 198 where 2,278 matched.
+      total = Math.max(collapsed.length, POOL && POOL_TOTAL ? POOL_TOTAL : 0);
       list = collapsed.slice(0, SHOW_LIMIT).map((x) => { x.p._also = x.also; return x.p; });
       // Results are on screen: the "getting ready" banner has done its job and must not
       // sit on top of them.
       setState('');
-      if (total) msg = total > list.length ? 'لقينا ' + total + ' منتج، بنعرض أول ' + list.length : 'لقينا ' + total + ' منتج';
+      if (total) msg = 'لقينا ' + fmt(total) + ' منتج' + (total > list.length ? ' · بنعرض ' + fmt(list.length) : '');
       else {
         // Nothing carries every word. Before giving up, try the singular of a plural query.
         const sing = singularForm(qn);
@@ -939,14 +986,17 @@ function render() {
     }
     // A shopper does not stop at thirty. The rest of the list is already in memory, so
     // "show more" is rendering cost only — never another download.
-    const moreBtn = total > list.length ? ' <button data-more="1">عرض ' + Math.min(SHOW_STEP, total - list.length) + ' كمان</button>' : '';
+    // "More" only ever reveals rows that are already downloaded: the index fetches the
+    // top 200 matches, so the button must stop there instead of promising more.
+    const loaded = Math.min(SHOW_LIMIT, (typeof collapsed !== 'undefined' && collapsed ? collapsed.length : total));
+    const moreBtn = loaded > list.length ? ' <button data-more="1">اعرض ' + Math.min(SHOW_STEP, loaded - list.length) + ' كمان</button>' : '';
     $('count').innerHTML = (FILTER ? '<div class="filterline">' + esc((HOME_SHELVES.find((h) => h.id === FILTER) || {}).label || shelfLabel(FILTER)) + ' <button data-nofilter="1">شيل الفلتر</button></div>' : '') + msg + moreBtn;
     ul.innerHTML = list.map(productLi).join('');
   }
   if (VIEW === 'saved') {
     const ul = $('savedList');
     ul.innerHTML = saved.length
-      ? saved.map((s) => '<li style="background:#fff;border-radius:12px;padding:10px 12px;margin-bottom:8px"><div class="pt">' + esc(s.t) + '</div><div class="sz">أرخص: ' + fmt(s.best) + ' ج عند ' + esc(s.store || '') + '</div><div class="row"><button data-unsave="' + esc(s.t) + '">شيلها</button></div></li>').join('')
+      ? saved.map((s) => '<li style="background:#fff;border-radius:12px;padding:10px 12px;margin-bottom:8px"><div class="pt">' + esc(s.t) + '</div><div class="sz">أرخص: ' + fmt(s.best) + ' ج عند ' + esc(storeAr(s.store || '')) + '</div><div class="row"><button data-unsave="' + esc(s.t) + '">شيلها</button></div></li>').join('')
       : '<div class="empty">لسه محفظتش حاجة. دوّر على منتج واضغط «احفظها».</div>';
   }
   if (VIEW === 'notes') {
@@ -957,7 +1007,13 @@ function render() {
 }
 
 document.addEventListener('click', (e) => {
-  const t = e.target;
+  // The target of a tap is usually a child (the pill's number or its label, the button's
+  // text). Read the data-* attribute from the nearest element that carries one, so a tap
+  // anywhere on the control works: the shelf pills only responded on their padding
+  // before, which read as "the categories do not open" (found 2026-12-22).
+  const t = (e.target && e.target.closest
+    ? e.target.closest('[data-shelf],[data-nofilter],[data-more],[data-v],[data-save],[data-unsave],[data-cmp]')
+    : null) || e.target;
   if (t.dataset && t.dataset.save) {
     const title = t.dataset.save;
     if (!saved.some((s) => s.t === title)) {
@@ -969,7 +1025,10 @@ document.addEventListener('click', (e) => {
     saved = saved.filter((s) => s.t !== t.dataset.unsave);
     LS.set('saved', saved); render();
   }
-  if (t.dataset && t.dataset.v) go(t.dataset.v);
+  // Opening search from the bottom bar leaves whatever shelf was open behind: a filter
+  // the shopper cannot see is why a search came back almost empty, and why the app fell
+  // back to the 39 MB catalogue instead of the index.
+  if (t.dataset && t.dataset.v) { if (t.dataset.v === 'search') FILTER = null; go(t.dataset.v); }
   if (t.dataset && t.dataset.shelf) { FILTER = t.dataset.shelf; $('q').value = ''; go('search'); }
   if (t.dataset && t.dataset.nofilter) { FILTER = null; render(); }
   if (t.dataset && t.dataset.more) { SHOW_LIMIT += SHOW_STEP; render(); }
@@ -1096,6 +1155,7 @@ async function loadSearchPool(qn) {
  if (rel !== null) scored.push({ e, rel });
  }
  scored.sort((a, b) => b.rel - a.rel);
+ POOL_TOTAL = scored.length;
  const top = scored.slice(0, 200).map((x) => x.e);
  // An older index (no price in the row) still works: those rows go through the shards.
  const inline = top.length > 0 && top.every((e) => e.length >= 10 && e[5] > 0);
