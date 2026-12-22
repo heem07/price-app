@@ -75,6 +75,15 @@ jobs:
           # each data run refreshes the pilot's prices inside its own 28-request budget.
           rm -f products-db/_pilot.json
           node scripts/pilot-pharmacy.js
+      - name: Crawl Amazon (marketplace, search-driven, its own request budget)
+        if: ${{ !inputs.restamp }}
+        continue-on-error: true
+        run: |
+          # Amazon has no catalogue to walk, so it is queried: twelve queries a run, its
+          # own budget, its own cursor in the crawl state. A block here must never cost
+          # the stores that can finish a full pass — hence the separate step and the
+          # swallowed failure (the run's other data still publishes).
+          node catalog.js amazon || echo "::warning::amazon crawl failed; keeping its previous prices"
       - name: Build canonical products and the phone bundle
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
