@@ -425,7 +425,9 @@ async function crawlAmazon(cursor, budget, errors) {
       status.recordSource(key, Object.keys(db.products || {}).length);
     } catch {}
   }
-  status.record('catalog', { ok: errors.length === 0, errors, detail: pending.length ? 'pending: ' + pending.join(', ') : 'all complete' });
+  // A single-store invocation (the Amazon step) must not overwrite the rotation's own
+  // record with an "ok" it did not earn: it did not crawl those stores.
+  if (!only) status.record('catalog', { ok: errors.length === 0, errors, detail: pending.length ? 'pending: ' + pending.join(', ') : 'all complete' });
 
   // Amazon runs as its own invocation (the data workflow's dedicated step), never inside
   // the shared rotation: the rotation calls catalog.js up to 30 times per data run, and
