@@ -1,0 +1,101 @@
+{
+ "runs": {
+  "catalog": {
+   "at": "2026-12-25T23:58:22.342Z",
+   "ok": true,
+   "errors": [],
+   "detail": "all complete"
+  },
+  "canonical": {
+   "at": "2026-12-26T00:02:46.935Z",
+   "ok": true,
+   "detail": "rebuilt"
+  },
+  "amazon": {
+   "at": "2026-12-26T00:02:06.350Z",
+   "ok": true,
+   "errors": [],
+   "detail": "240 offers this run, next query: عسل"
+  }
+ },
+ "sources": {
+  "dream2000": {
+   "count": 4359,
+   "at": "2026-12-25T23:58:21.998Z"
+  },
+  "prifix": {
+   "count": 51,
+   "at": "2026-12-25T23:58:21.998Z"
+  },
+  "zoka": {
+   "count": 468,
+   "at": "2026-12-25T23:58:22.000Z"
+  },
+  "darelcomputer": {
+   "count": 584,
+   "at": "2026-12-25T23:58:22.002Z"
+  },
+  "smartkoshk": {
+   "count": 593,
+   "at": "2026-12-25T23:58:22.066Z"
+  },
+  "elghazawy": {
+   "count": 7147,
+   "at": "2026-12-25T23:58:22.030Z"
+  },
+  "awadserag": {
+   "count": 1633,
+   "at": "2026-12-25T23:58:22.077Z"
+  },
+  "compumarts": {
+   "count": 3637,
+   "at": "2026-12-25T23:58:22.042Z"
+  },
+  "tradeline": {
+   "count": 1270,
+   "at": "2026-12-25T23:58:22.070Z"
+  },
+  "kimostore": {
+   "count": 5700,
+   "at": "2026-12-25T23:58:22.064Z"
+  },
+  "spinneys": {
+   "count": 26168,
+   "at": "2026-12-25T23:58:22.151Z"
+  },
+  "hyperone": {
+   "count": 9181,
+   "at": "2026-12-25T23:58:22.196Z"
+  },
+  "gourmet": {
+   "count": 9107,
+   "at": "2026-12-25T23:58:22.217Z"
+  },
+  "seoudi": {
+   "count": 24554,
+   "at": "2026-12-25T23:58:22.341Z"
+  },
+  "amazon": {
+   "count": 340,
+   "at": "2026-12-26T00:02:06.350Z"
+  }
+ },
+ "failures": {},
+ "touched": [
+  "dream2000",
+  "prifix",
+  "zoka",
+  "darelcomputer",
+  "smartkoshk",
+  "elghazawy",
+  "awadserag",
+  "compumarts",
+  "tradeline",
+  "kimostore",
+  "spinneys",
+  "hyperone",
+  "gourmet",
+  "seoudi",
+  "amazon"
+ ]
+}
