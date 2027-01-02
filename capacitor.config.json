@@ -1,0 +1,13 @@
+{
+  "appId": "eg.priceapp.compare",
+  "appName": "قارن الأسعار",
+  "webDir": "www",
+  "server": {
+    "androidScheme": "https"
+  },
+  "plugins": {
+    "CapacitorHttp": {
+      "enabled": true
+    }
+  }
+}

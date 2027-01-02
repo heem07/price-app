@@ -1,0 +1,191 @@
+name: android
+
+on:
+  push:
+    branches: [ main ]
+    # Only a change that actually ships inside the APK rebuilds it. Data runs publish to the
+    # gh-pages site branch and never touch main, and edits to scripts, workflows or docs do
+    # not change the app, so neither should burn a build number.
+    paths:
+      - 'app.js'
+      - 'index.html'
+      - 'style.css'
+      - 'sw.js'
+      - 'manifest.webmanifest'
+      - 'icon.svg'
+      - 'icon-192.png'
+      - 'icon-512.png'
+      - 'shelves.js'
+      - 'native-data.js'
+      - 'native-update.js'
+      - 'native-diag.js'
+      - 'native-diag2.js'
+      - 'capacitor.config.json'
+      - 'package.json'
+      - 'native/**'
+      - 'scripts/patch-android.py'
+  workflow_dispatch:
+
+concurrency:
+  group: site-publish
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    if: github.actor != 'github-actions[bot]'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Install Capacitor
+        run: npm install --no-audit --no-fund
+      - name: Add Android platform
+        run: npx cap add android
+      - name: Add native updater plugin
+        run: python3 scripts/patch-android.py
+      - name: Sign and version the build
+        env:
+          KEYSTORE_B64: ${{ secrets.KEYSTORE_BASE64 }}
+        run: |
+          echo "$KEYSTORE_B64" | base64 -d > android/app/price-app.keystore
+          python3 scripts/patch-gradle.py
+          grep -nE 'signingConfig|versionCode|versionName' android/app/build.gradle | head
+      - name: Fetch the home payload
+        run: |
+          curl -fsS -o home.json "https://heem07.github.io/price-app/home.json" || echo "home.json unavailable; the app will fall back to the bundled prices.json"
+          ls -l home.json || true
+      - name: Build v1 (update test base)
+        env:
+          APP_VERSION_CODE: ${{ github.run_number }}0
+          APP_VERSION_NAME: 1.0.${{ github.run_number }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+        run: |
+          rm -rf www && mkdir -p www
+          cp index.html app.js style.css sw.js manifest.webmanifest version.json prices.json icon.svg icon-192.png icon-512.png www/
+          [ -f home.json ] && cp home.json www/ || true
+          cat native-update.js >> www/app.js
+          cat native-data.js >> www/app.js
+          echo "window.__NATIVE_VERSION__={versionCode:${APP_VERSION_CODE},versionName:'${APP_VERSION_NAME}'};" >> www/app.js
+          cat native-diag2.js >> www/app.js
+          npx cap sync android
+          cd android
+          chmod +x gradlew
+          ./gradlew assembleDebug --no-daemon --rerun-tasks
+          cp app/build/outputs/apk/debug/app-debug.apk ../price-app-v1.apk
+      - name: Build v2 (update over v1)
+        env:
+          APP_VERSION_CODE: ${{ github.run_number }}1
+          APP_VERSION_NAME: 1.0.${{ github.run_number }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+        run: |
+          rm -rf www && mkdir -p www
+          cp index.html app.js style.css sw.js manifest.webmanifest version.json prices.json icon.svg icon-192.png icon-512.png www/
+          [ -f home.json ] && cp home.json www/ || true
+          cat native-update.js >> www/app.js
+          cat native-data.js >> www/app.js
+          echo "window.__NATIVE_VERSION__={versionCode:${APP_VERSION_CODE},versionName:'${APP_VERSION_NAME}'};" >> www/app.js
+          cat native-diag2.js >> www/app.js
+          npx cap sync android
+          cd android
+          ./gradlew assembleDebug --no-daemon --rerun-tasks
+          cp app/build/outputs/apk/debug/app-debug.apk ../price-app-v2.apk
+          ./gradlew assembleRelease --no-daemon --rerun-tasks
+          cp app/build/outputs/apk/release/app-release.apk ../price-app.apk
+      - name: Verify APK is signed
+        run: |
+          APKSIGNER=$(ls "$ANDROID_HOME"/build-tools/*/apksigner | tail -1)
+          "$APKSIGNER" verify --print-certs price-app.apk | head -4
+      - name: Upload APKs
+        uses: actions/upload-artifact@v4
+        with:
+          name: price-app-apks
+          path: |
+            price-app.apk
+            price-app-v1.apk
+            price-app-v2.apk
+      - name: Attach APK to release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: build-${{ github.run_number }}
+          name: price-app build ${{ github.run_number }}
+          files: price-app.apk
+      - name: Publish latest.json
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          VC=$(( ${{ github.run_number }} * 10 + 1 ))
+          mkdir -p dist
+          printf '{"versionCode": %s, "versionName": "1.0.%s", "apkUrl": "https://github.com/heem07/price-app/releases/download/build-%s/price-app.apk", "published": "%s"}\n' "$VC" "${{ github.run_number }}" "${{ github.run_number }}" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > dist/latest.json
+          cat dist/latest.json
+          git config user.name "price-app bot"
+          git config user.email "actions@users.noreply.github.com"
+          # The site (app files + data files) is one commit on gh-pages; this only swaps
+          # latest.json inside it, so the updater's pointer and the site never disagree.
+          bash scripts/publish-site.sh "build-${{ github.run_number }}" dist
+
+  emulator:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: price-app-apks
+          path: .
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Wait for latest.json to advertise this build
+        run: |
+          EXPECT=$(( ${{ github.run_number }} * 10 + 1 ))
+          for i in $(seq 1 30); do
+            V=$(curl -s "https://heem07.github.io/price-app/latest.json?t=$(date +%s)" | python3 -c 'import sys,json;print(json.load(sys.stdin).get("versionCode",0))' 2>/dev/null || echo 0)
+            echo "poll $i: latest=$V expect=$EXPECT"
+            if [ "$V" = "$EXPECT" ]; then break; fi
+            sleep 10
+          done
+      - name: Install v1, save data, install v2 over it
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          disable-animations: true
+          script: |
+            adb install -r price-app-v1.apk
+            adb shell am start -n eg.priceapp.compare/.MainActivity
+            sleep 45
+            adb logcat -d | grep -i 'DIAG ' > diag-v1.txt || true
+            echo '=== v1 ==='; grep -E 'PERSIST|UPDATE|DONE|DATA' diag-v1.txt || true
+            sleep 40
+            adb logcat -d | grep -i 'DIAG ' > diag-v1b.txt || true
+            echo '=== v1 after wait ==='; grep -E 'UPDATE' diag-v1b.txt || true
+            echo '=== downloads on device ==='; adb shell ls -l /sdcard/Download/ || true
+            adb logcat -c
+            adb install -r price-app-v2.apk
+            adb shell am start -n eg.priceapp.compare/.MainActivity
+            sleep 45
+            adb logcat -d | grep -i 'DIAG ' > diag-v2.txt || true
+            echo '=== v2 ==='; grep -E 'PERSIST|UPDATE|DONE|DATA' diag-v2.txt || true
+            echo '=== stores v2 ==='; grep -c 'OK status=200' diag-v2.txt || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: native-diag
+          path: |
+            diag-v1.txt
+            diag-v1b.txt
+            diag-v2.txt
